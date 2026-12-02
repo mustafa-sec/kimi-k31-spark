@@ -1,0 +1,460 @@
+{
+  "layers": {
+    "L12": {
+      "router": {
+        "gate_shape": [
+          896,
+          7168
+        ]
+      },
+      "situ_sparsity_1pct": 17.82,
+      "situ_sparsity_5pct": 50.77,
+      "matryoshka_static": {
+        "64": {
+          "cos": 0.4392,
+          "sqnr_db": 0.93,
+          "r2_pct": 19.31,
+          "all_82k_ram_gb": 17.1
+        },
+        "128": {
+          "cos": 0.5359,
+          "sqnr_db": 1.47,
+          "r2_pct": 28.74,
+          "all_82k_ram_gb": 34.1
+        },
+        "256": {
+          "cos": 0.6425,
+          "sqnr_db": 2.31,
+          "r2_pct": 41.29,
+          "all_82k_ram_gb": 68.2
+        },
+        "512": {
+          "cos": 0.7573,
+          "sqnr_db": 3.7,
+          "r2_pct": 57.36,
+          "all_82k_ram_gb": 136.5
+        },
+        "768": {
+          "cos": 0.8244,
+          "sqnr_db": 4.95,
+          "r2_pct": 67.97,
+          "all_82k_ram_gb": 204.7
+        },
+        "1024": {
+          "cos": 0.87,
+          "sqnr_db": 6.15,
+          "r2_pct": 75.69,
+          "all_82k_ram_gb": 272.9
+        },
+        "1536": {
+          "cos": 0.9291,
+          "sqnr_db": 8.64,
+          "r2_pct": 86.33,
+          "all_82k_ram_gb": 409.4
+        }
+      },
+      "matryoshka_dynamic_oracle": {
+        "128": {
+          "cos": 0.6885,
+          "sqnr_db": 2.79,
+          "r2_pct": 47.4
+        },
+        "256": {
+          "cos": 0.8012,
+          "sqnr_db": 4.46,
+          "r2_pct": 64.19
+        },
+        "512": {
+          "cos": 0.9015,
+          "sqnr_db": 7.27,
+          "r2_pct": 81.26
+        },
+        "768": {
+          "cos": 0.9472,
+          "sqnr_db": 9.88,
+          "r2_pct": 89.71
+        }
+      },
+      "linear_lowrank_shadow": {
+        "16": {
+          "cos": 0.7548,
+          "sqnr_db": 3.66,
+          "r2_pct": 56.98,
+          "all_82k_4bit_gb": 5.0
+        },
+        "32": {
+          "cos": 0.7859,
+          "sqnr_db": 4.18,
+          "r2_pct": 61.75,
+          "all_82k_4bit_gb": 9.9
+        },
+        "64": {
+          "cos": 0.8171,
+          "sqnr_db": 4.78,
+          "r2_pct": 66.75,
+          "all_82k_4bit_gb": 19.8
+        },
+        "128": {
+          "cos": 0.8529,
+          "sqnr_db": 5.64,
+          "r2_pct": 72.71,
+          "all_82k_4bit_gb": 39.6
+        },
+        "512": {
+          "cos": 0.922,
+          "sqnr_db": 8.23,
+          "r2_pct": 84.94,
+          "all_82k_4bit_gb": 158.5
+        }
+      },
+      "basis_64_reconstruction": {
+        "cos": 0.0251,
+        "sqnr_db": 0.0,
+        "r2_pct": 0.02,
+        "best_single_cos": 0.0184
+      }
+    },
+    "L45": {
+      "router": {
+        "gate_shape": [
+          896,
+          7168
+        ]
+      },
+      "situ_sparsity_1pct": 27.29,
+      "situ_sparsity_5pct": 67.5,
+      "matryoshka_static": {
+        "64": {
+          "cos": 0.424,
+          "sqnr_db": 0.87,
+          "r2_pct": 18.04,
+          "all_82k_ram_gb": 17.1
+        },
+        "128": {
+          "cos": 0.5048,
+          "sqnr_db": 1.28,
+          "r2_pct": 25.54,
+          "all_82k_ram_gb": 34.1
+        },
+        "256": {
+          "cos": 0.5974,
+          "sqnr_db": 1.93,
+          "r2_pct": 35.74,
+          "all_82k_ram_gb": 68.2
+        },
+        "512": {
+          "cos": 0.7012,
+          "sqnr_db": 2.95,
+          "r2_pct": 49.21,
+          "all_82k_ram_gb": 136.5
+        },
+        "768": {
+          "cos": 0.7669,
+          "sqnr_db": 3.86,
+          "r2_pct": 58.83,
+          "all_82k_ram_gb": 204.7
+        },
+        "1024": {
+          "cos": 0.8157,
+          "sqnr_db": 4.77,
+          "r2_pct": 66.56,
+          "all_82k_ram_gb": 272.9
+        },
+        "1536": {
+          "cos": 0.8864,
+          "sqnr_db": 6.7,
+          "r2_pct": 78.58,
+          "all_82k_ram_gb": 409.4
+        }
+      },
+      "matryoshka_dynamic_oracle": {
+        "128": {
+          "cos": 0.779,
+          "sqnr_db": 4.06,
+          "r2_pct": 60.69
+        },
+        "256": {
+          "cos": 0.8616,
+          "sqnr_db": 5.9,
+          "r2_pct": 74.24
+        },
+        "512": {
+          "cos": 0.9323,
+          "sqnr_db": 8.84,
+          "r2_pct": 86.92
+        },
+        "768": {
+          "cos": 0.9639,
+          "sqnr_db": 11.51,
+          "r2_pct": 92.91
+        }
+      },
+      "linear_lowrank_shadow": {
+        "16": {
+          "cos": 0.3534,
+          "sqnr_db": 0.6,
+          "r2_pct": 12.73,
+          "all_82k_4bit_gb": 5.0
+        },
+        "32": {
+          "cos": 0.401,
+          "sqnr_db": 0.77,
+          "r2_pct": 16.19,
+          "all_82k_4bit_gb": 9.9
+        },
+        "64": {
+          "cos": 0.4531,
+          "sqnr_db": 1.0,
+          "r2_pct": 20.41,
+          "all_82k_4bit_gb": 19.8
+        },
+        "128": {
+          "cos": 0.5155,
+          "sqnr_db": 1.32,
+          "r2_pct": 26.08,
+          "all_82k_4bit_gb": 39.6
+        },
+        "512": {
+          "cos": 0.6594,
+          "sqnr_db": 2.35,
+          "r2_pct": 41.68,
+          "all_82k_4bit_gb": 158.5
+        }
+      },
+      "basis_64_reconstruction": {
+        "cos": 0.1489,
+        "sqnr_db": 0.1,
+        "r2_pct": 2.35,
+        "best_single_cos": 0.0647
+      }
+    },
+    "L68": {
+      "router": {
+        "gate_shape": [
+          896,
+          7168
+        ]
+      },
+      "situ_sparsity_1pct": 74.68,
+      "situ_sparsity_5pct": 97.52,
+      "matryoshka_static": {
+        "64": {
+          "cos": 0.8739,
+          "sqnr_db": 7.05,
+          "r2_pct": 76.99,
+          "all_82k_ram_gb": 17.1
+        },
+        "128": {
+          "cos": 0.8823,
+          "sqnr_db": 7.31,
+          "r2_pct": 78.37,
+          "all_82k_ram_gb": 34.1
+        },
+        "256": {
+          "cos": 0.8948,
+          "sqnr_db": 7.74,
+          "r2_pct": 80.48,
+          "all_82k_ram_gb": 68.2
+        },
+        "512": {
+          "cos": 0.9132,
+          "sqnr_db": 8.49,
+          "r2_pct": 83.65,
+          "all_82k_ram_gb": 136.5
+        },
+        "768": {
+          "cos": 0.9274,
+          "sqnr_db": 9.21,
+          "r2_pct": 86.18,
+          "all_82k_ram_gb": 204.7
+        },
+        "1024": {
+          "cos": 0.9392,
+          "sqnr_db": 9.94,
+          "r2_pct": 88.34,
+          "all_82k_ram_gb": 272.9
+        },
+        "1536": {
+          "cos": 0.9588,
+          "sqnr_db": 11.56,
+          "r2_pct": 91.98,
+          "all_82k_ram_gb": 409.4
+        }
+      },
+      "matryoshka_dynamic_oracle": {
+        "128": {
+          "cos": 0.9371,
+          "sqnr_db": 9.84,
+          "r2_pct": 87.96
+        },
+        "256": {
+          "cos": 0.9578,
+          "sqnr_db": 11.51,
+          "r2_pct": 91.81
+        },
+        "512": {
+          "cos": 0.978,
+          "sqnr_db": 14.26,
+          "r2_pct": 95.66
+        },
+        "768": {
+          "cos": 0.9878,
+          "sqnr_db": 16.8,
+          "r2_pct": 97.58
+        }
+      },
+      "linear_lowrank_shadow": {
+        "16": {
+          "cos": 0.859,
+          "sqnr_db": 6.59,
+          "r2_pct": 74.58,
+          "all_82k_4bit_gb": 5.0
+        },
+        "32": {
+          "cos": 0.8598,
+          "sqnr_db": 6.61,
+          "r2_pct": 74.7,
+          "all_82k_4bit_gb": 9.9
+        },
+        "64": {
+          "cos": 0.861,
+          "sqnr_db": 6.63,
+          "r2_pct": 74.85,
+          "all_82k_4bit_gb": 19.8
+        },
+        "128": {
+          "cos": 0.8624,
+          "sqnr_db": 6.66,
+          "r2_pct": 75.01,
+          "all_82k_4bit_gb": 39.6
+        },
+        "512": {
+          "cos": 0.8692,
+          "sqnr_db": 6.74,
+          "r2_pct": 75.57,
+          "all_82k_4bit_gb": 158.5
+        }
+      },
+      "basis_64_reconstruction": {
+        "cos": 0.8315,
+        "sqnr_db": 5.71,
+        "r2_pct": 69.85,
+        "best_single_cos": 0.7881
+      }
+    },
+    "L92": {
+      "router": {
+        "gate_shape": [
+          896,
+          7168
+        ]
+      },
+      "situ_sparsity_1pct": 51.6,
+      "situ_sparsity_5pct": 91.46,
+      "matryoshka_static": {
+        "64": {
+          "cos": 0.7373,
+          "sqnr_db": 3.53,
+          "r2_pct": 54.62,
+          "all_82k_ram_gb": 17.1
+        },
+        "128": {
+          "cos": 0.768,
+          "sqnr_db": 3.99,
+          "r2_pct": 59.19,
+          "all_82k_ram_gb": 34.1
+        },
+        "256": {
+          "cos": 0.8058,
+          "sqnr_db": 4.67,
+          "r2_pct": 65.07,
+          "all_82k_ram_gb": 68.2
+        },
+        "512": {
+          "cos": 0.852,
+          "sqnr_db": 5.75,
+          "r2_pct": 72.69,
+          "all_82k_ram_gb": 136.5
+        },
+        "768": {
+          "cos": 0.8827,
+          "sqnr_db": 6.69,
+          "r2_pct": 77.98,
+          "all_82k_ram_gb": 204.7
+        },
+        "1024": {
+          "cos": 0.9061,
+          "sqnr_db": 7.6,
+          "r2_pct": 82.15,
+          "all_82k_ram_gb": 272.9
+        },
+        "1536": {
+          "cos": 0.9409,
+          "sqnr_db": 9.54,
+          "r2_pct": 88.55,
+          "all_82k_ram_gb": 409.4
+        }
+      },
+      "matryoshka_dynamic_oracle": {
+        "128": {
+          "cos": 0.8737,
+          "sqnr_db": 6.41,
+          "r2_pct": 76.39
+        },
+        "256": {
+          "cos": 0.9158,
+          "sqnr_db": 8.1,
+          "r2_pct": 83.9
+        },
+        "512": {
+          "cos": 0.9551,
+          "sqnr_db": 10.76,
+          "r2_pct": 91.23
+        },
+        "768": {
+          "cos": 0.9745,
+          "sqnr_db": 13.19,
+          "r2_pct": 94.97
+        }
+      },
+      "linear_lowrank_shadow": {
+        "16": {
+          "cos": 0.7262,
+          "sqnr_db": 3.39,
+          "r2_pct": 53.19,
+          "all_82k_4bit_gb": 5.0
+        },
+        "32": {
+          "cos": 0.7388,
+          "sqnr_db": 3.56,
+          "r2_pct": 54.96,
+          "all_82k_4bit_gb": 9.9
+        },
+        "64": {
+          "cos": 0.7532,
+          "sqnr_db": 3.76,
+          "r2_pct": 57.0,
+          "all_82k_4bit_gb": 19.8
+        },
+        "128": {
+          "cos": 0.7699,
+          "sqnr_db": 4.0,
+          "r2_pct": 59.38,
+          "all_82k_4bit_gb": 39.6
+        },
+        "512": {
+          "cos": 0.8115,
+          "sqnr_db": 4.7,
+          "r2_pct": 65.41,
+          "all_82k_4bit_gb": 158.5
+        }
+      },
+      "basis_64_reconstruction": {
+        "cos": 0.6503,
+        "sqnr_db": 2.52,
+        "r2_pct": 42.95,
+        "best_single_cos": 0.5425
+      }
+    }
+  }
+}

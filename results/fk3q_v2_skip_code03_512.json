@@ -1,0 +1,50 @@
+{
+  "label": "fk3q_v2_skip_code03_512",
+  "model": "$KIMI_DIR/runs/k31/spines/kimi-k3.1-pro-q4k-mixed.gguf",
+  "env_overrides": [
+    "DS4_K3_EXPERT_FK3X=$KIMI_DIR/runs/k31/fk3q/kimi_fk3q.fk3x",
+    "DS4_K3_UNIFIED_CACHE=1",
+    "DS4_K3_CACHE_POLICY=decay",
+    "DS4_K3_CACHE_DECAY=0.95",
+    "DS4_K3_DSA=$KIMI_DIR/runs/k31/spines/kimi-k3.1-pro-q4k-mixed.k3ix.bin",
+    "DS4_K3_CACHE_CAP=2048",
+    "DS4_K3_DRAFT=native",
+    "DS4_K3_DRAFT_CKPT=$KIMI_DIR/models/kimi-k3.1-pro-dspark",
+    "DS4_K3_DRAFT_WIDTH=15",
+    "DS4_K3_DRAFT_CONF=0.75",
+    "DS4_K3_DRAFT_CONF_MIN0=0.45",
+    "DS4_K3_VERIFY_ADMIT_EXACT=1",
+    "DS4_K3_EXPERT_THREADS=8",
+    "DS4_K3_SPLIT_READ=4",
+    "DS4_K3_EXPERT_SLOTS=24",
+    "DS4_K3_EXPERT_SKIP=1",
+    "DS4_K3_SKIP_WMIN=0.065",
+    "DS4_K3_SKIP_KEEP_MIN=8",
+    "DS4_K3_SKIP_RENORM=1"
+  ],
+  "total": 1,
+  "overall_acc_pct": 100.0,
+  "by_family": {
+    "coding": {
+      "n": 1,
+      "correct": 1,
+      "acc_pct": 100.0
+    }
+  },
+  "results": [
+    {
+      "id": "code_03",
+      "family": "coding",
+      "correct": true,
+      "detail": "PASS",
+      "returncode": 0,
+      "wall_s": 187.563,
+      "stats": {
+        "gen_tokens": 319,
+        "gen_secs": 115.37,
+        "tok_per_s": 2.77
+      },
+      "output_tail": "tution_cost = previous_row[j - 1] + (char_a != char_b)\n\n            current_row[j] = min(insertion_cost, deletion_cost, substitution_cost)\n\n        previous_row = current_row\n\n    return previous_row[-1]\n```\n\nThis implementation uses dynamic programming with O(min(len(a), len(b))) space complexity by maintaining only two rows of the DP table at any time. The time complexity is O(len(a) * len(b)).\n"
+    }
+  ]
+}

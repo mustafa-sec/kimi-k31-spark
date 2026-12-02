@@ -1,0 +1,273 @@
+{
+  "mode": "oracle_parity",
+  "a_log_axis": "channel",
+  "positions_checked": [
+    12
+  ],
+  "kl_mean": 0.03559056399709999,
+  "kl_p99": 0.03559056399709999,
+  "kl_max": 0.03559056399709999,
+  "top1_match_pct": 100.0,
+  "per_pos": {
+    "12": {
+      "kl_ref_test": 0.03559056399709999,
+      "kl_test_ref": 0.03550276717730501,
+      "jsd": 0.008786948769256748,
+      "max_abs": 1.5906774997711182,
+      "rms_diff": 0.3293498785541748,
+      "cosine": 0.9932985667291289,
+      "ref_top1": 3378,
+      "test_top1": 3378,
+      "top1_match": true,
+      "top5_overlap": 1.0
+    }
+  },
+  "routes": {
+    "total_layer_pos_checked": 1196,
+    "slot_overlap_pct": 92.43311036789298,
+    "exact_set_pct": 23.076923076923077,
+    "exact_order_pct": 0.2508361204013378,
+    "nontied_checked": 1043,
+    "nontied_exact_set_pct": 23.873441994247365,
+    "sample_nontied_mismatches": [
+      {
+        "layer": 1,
+        "pos": 2,
+        "margin": 0.0012412220239639282,
+        "oracle_only": [
+          757
+        ],
+        "engine_only": [
+          392
+        ]
+      },
+      {
+        "layer": 1,
+        "pos": 3,
+        "margin": 0.000270254909992218,
+        "oracle_only": [
+          713
+        ],
+        "engine_only": [
+          247
+        ]
+      },
+      {
+        "layer": 1,
+        "pos": 11,
+        "margin": 0.0006193816661834717,
+        "oracle_only": [
+          284,
+          551
+        ],
+        "engine_only": [
+          447,
+          829
+        ]
+      },
+      {
+        "layer": 1,
+        "pos": 12,
+        "margin": 0.00017562508583068848,
+        "oracle_only": [
+          207,
+          477
+        ],
+        "engine_only": [
+          25,
+          380
+        ]
+      },
+      {
+        "layer": 2,
+        "pos": 0,
+        "margin": 0.0010772794485092163,
+        "oracle_only": [
+          193
+        ],
+        "engine_only": [
+          388
+        ]
+      },
+      {
+        "layer": 2,
+        "pos": 3,
+        "margin": 0.00021015852689743042,
+        "oracle_only": [
+          35,
+          179
+        ],
+        "engine_only": [
+          160,
+          662
+        ]
+      },
+      {
+        "layer": 2,
+        "pos": 7,
+        "margin": 0.00014496594667434692,
+        "oracle_only": [
+          446
+        ],
+        "engine_only": [
+          266
+        ]
+      },
+      {
+        "layer": 2,
+        "pos": 8,
+        "margin": 0.001077696681022644,
+        "oracle_only": [
+          58
+        ],
+        "engine_only": [
+          349
+        ]
+      },
+      {
+        "layer": 2,
+        "pos": 11,
+        "margin": 0.00022052228450775146,
+        "oracle_only": [
+          437
+        ],
+        "engine_only": [
+          552
+        ]
+      },
+      {
+        "layer": 3,
+        "pos": 0,
+        "margin": 0.0005375891923904419,
+        "oracle_only": [
+          334
+        ],
+        "engine_only": [
+          761
+        ]
+      },
+      {
+        "layer": 3,
+        "pos": 1,
+        "margin": 0.0011616498231887817,
+        "oracle_only": [
+          652,
+          653
+        ],
+        "engine_only": [
+          333,
+          666
+        ]
+      },
+      {
+        "layer": 3,
+        "pos": 2,
+        "margin": 0.0004523918032646179,
+        "oracle_only": [
+          32,
+          673
+        ],
+        "engine_only": [
+          519,
+          636
+        ]
+      },
+      {
+        "layer": 3,
+        "pos": 4,
+        "margin": 0.00022585690021514893,
+        "oracle_only": [
+          785
+        ],
+        "engine_only": [
+          123
+        ]
+      },
+      {
+        "layer": 3,
+        "pos": 5,
+        "margin": 0.0004789680242538452,
+        "oracle_only": [
+          187
+        ],
+        "engine_only": [
+          804
+        ]
+      },
+      {
+        "layer": 3,
+        "pos": 7,
+        "margin": 0.000174790620803833,
+        "oracle_only": [
+          581
+        ],
+        "engine_only": [
+          708
+        ]
+      },
+      {
+        "layer": 3,
+        "pos": 10,
+        "margin": 0.0004423484206199646,
+        "oracle_only": [
+          193
+        ],
+        "engine_only": [
+          109
+        ]
+      },
+      {
+        "layer": 3,
+        "pos": 11,
+        "margin": 0.00036443769931793213,
+        "oracle_only": [
+          12
+        ],
+        "engine_only": [
+          59
+        ]
+      },
+      {
+        "layer": 3,
+        "pos": 12,
+        "margin": 0.000835806131362915,
+        "oracle_only": [
+          622
+        ],
+        "engine_only": [
+          655
+        ]
+      },
+      {
+        "layer": 4,
+        "pos": 1,
+        "margin": 0.00030878186225891113,
+        "oracle_only": [
+          478
+        ],
+        "engine_only": [
+          212
+        ]
+      },
+      {
+        "layer": 4,
+        "pos": 2,
+        "margin": 0.0023353248834609985,
+        "oracle_only": [
+          254
+        ],
+        "engine_only": [
+          510
+        ]
+      }
+    ]
+  },
+  "gates": {
+    "kl_mean_limit": 0.03,
+    "kl_p99_limit": 0.05,
+    "route_nontied_pct_limit": 50.0,
+    "kl_pass": false,
+    "route_pass": false,
+    "overall_pass": false
+  }
+}

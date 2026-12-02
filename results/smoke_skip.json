@@ -1,0 +1,46 @@
+{
+  "label": "smoke_skip",
+  "model": "$KIMI_DIR/runs/k31/spines/kimi-k3.1-pro-q4k-mixed.gguf",
+  "env_overrides": [
+    "DS4_K3_EXPERT_FK3X=$KIMI_DIR/runs/k31/kimi_native.fk3x",
+    "DS4_K3_UNIFIED_CACHE=1",
+    "DS4_K3_CACHE_POLICY=decay",
+    "DS4_K3_CACHE_DECAY=0.95",
+    "DS4_K3_DSA=$KIMI_DIR/runs/k31/spines/kimi-k3.1-pro-q4k-mixed.k3ix.bin",
+    "DS4_K3_CACHE_CAP=2048",
+    "DS4_K3_DRAFT=native",
+    "DS4_K3_DRAFT_CKPT=$KIMI_DIR/models/kimi-k3.1-pro-dspark",
+    "DS4_K3_DRAFT_WIDTH=15",
+    "DS4_K3_DRAFT_CONF=0.75",
+    "DS4_K3_VERIFY_ADMIT_EXACT=1",
+    "DS4_K3_EXPERT_SKIP=1",
+    "DS4_K3_SKIP_WMIN=0.065",
+    "DS4_K3_SKIP_KEEP_MIN=8",
+    "DS4_K3_SKIP_RENORM=1"
+  ],
+  "total": 1,
+  "overall_acc_pct": 100.0,
+  "by_family": {
+    "math": {
+      "n": 1,
+      "correct": 1,
+      "acc_pct": 100.0
+    }
+  },
+  "results": [
+    {
+      "id": "math_01",
+      "family": "math",
+      "correct": true,
+      "detail": "72",
+      "returncode": 0,
+      "wall_s": 118.489,
+      "stats": {
+        "gen_tokens": 40,
+        "gen_secs": 25.09,
+        "tok_per_s": 1.59
+      },
+      "output_tail": "Maya spends $48 on notebooks (12 \u00d7 $4) and $24 on pens (16 \u00d7 $1.50), for a total of $72.\n\nFINAL_ANSWER: 72\n"
+    }
+  ]
+}

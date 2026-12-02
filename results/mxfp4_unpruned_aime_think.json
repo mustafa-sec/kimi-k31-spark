@@ -1,0 +1,30 @@
+{
+  "label": "mxfp4_unpruned_aime_think",
+  "thinking": true,
+  "reasoning_effort": "low",
+  "total": 1,
+  "overall_acc_pct": 100.0,
+  "aggregate_tok_s": 0.54,
+  "by_family": {
+    "aime24": {
+      "n": 1,
+      "correct": 1,
+      "acc_pct": 100.0
+    }
+  },
+  "results": [
+    {
+      "id": "aime24_01",
+      "family": "aime24",
+      "correct": true,
+      "detail": "204",
+      "gold": "204",
+      "prompt_tokens": 237,
+      "completion_tokens": 405,
+      "wall_s": 750.09,
+      "tok_s": 0.54,
+      "reasoning_chars": 409,
+      "content_tail": "htarrow\\quad s(s+2)=11.25.\n\\]\nThus \\(s^2+2s-11.25=0\\), whose positive root is \\(s=2.5\\). Therefore,\n\\[\nt=60\\left(4-\\frac{9}{2.5}\\right)=24.\n\\]\nAt speed \\(s+\\frac12=3\\) km/h, the walking time is \\(9/3=3\\) hours. Including the 24 minutes in the coffee shop, the total is\n\\[\n3\\cdot 60+24=\\boxed{204}.\n\\]"
+    }
+  ]
+}

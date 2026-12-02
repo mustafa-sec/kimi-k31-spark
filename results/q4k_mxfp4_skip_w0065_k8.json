@@ -1,0 +1,229 @@
+{
+  "label": "q4k_mxfp4_skip_w0065_k8",
+  "model": "$KIMI_DIR/runs/k31/spines/kimi-k3.1-pro-q4k-mixed.gguf",
+  "env_overrides": [
+    "DS4_K3_EXPERT_FK3X=$KIMI_DIR/runs/k31/kimi_native.fk3x",
+    "DS4_K3_UNIFIED_CACHE=1",
+    "DS4_K3_CACHE_POLICY=decay",
+    "DS4_K3_CACHE_DECAY=0.95",
+    "DS4_K3_DSA=$KIMI_DIR/runs/k31/spines/kimi-k3.1-pro-q4k-mixed.k3ix.bin",
+    "DS4_K3_CACHE_CAP=2048",
+    "DS4_K3_DRAFT=native",
+    "DS4_K3_DRAFT_CKPT=$KIMI_DIR/models/kimi-k3.1-pro-dspark",
+    "DS4_K3_DRAFT_WIDTH=15",
+    "DS4_K3_DRAFT_CONF=0.75",
+    "DS4_K3_VERIFY_ADMIT_EXACT=1",
+    "DS4_K3_EXPERT_SKIP=1",
+    "DS4_K3_SKIP_WMIN=0.065",
+    "DS4_K3_SKIP_KEEP_MIN=8",
+    "DS4_K3_SKIP_RENORM=1"
+  ],
+  "total": 13,
+  "overall_acc_pct": 92.3076923076923,
+  "by_family": {
+    "aime": {
+      "n": 3,
+      "correct": 3,
+      "acc_pct": 100.0
+    },
+    "coding": {
+      "n": 3,
+      "correct": 2,
+      "acc_pct": 66.66666666666667
+    },
+    "gpqa": {
+      "n": 3,
+      "correct": 3,
+      "acc_pct": 100.0
+    },
+    "math": {
+      "n": 4,
+      "correct": 4,
+      "acc_pct": 100.0
+    }
+  },
+  "results": [
+    {
+      "id": "math_01",
+      "family": "math",
+      "correct": true,
+      "detail": "72",
+      "returncode": 0,
+      "wall_s": 122.352,
+      "stats": {
+        "gen_tokens": 45,
+        "gen_secs": 29.96,
+        "tok_per_s": 1.5
+      },
+      "output_tail": "Maya spends $48 on notebooks (12 \u00d7 $4) and $24 on pens (16 \u00d7 $1.50). The total is $48 + $24 = $72.\n\nFINAL_ANSWER: 72\n"
+    },
+    {
+      "id": "math_02",
+      "family": "math",
+      "correct": true,
+      "detail": "144",
+      "returncode": 0,
+      "wall_s": 243.848,
+      "stats": {
+        "gen_tokens": 255,
+        "gen_secs": 151.32,
+        "tok_per_s": 1.69
+      },
+      "output_tail": " \\), then the number of positive divisors \\( d(n) \\) is given by:\n\n\\[\nd(n) = (a_1 + 1)(a_2 + 1) \\cdots (a_k + 1)\n\\]\n\nFor the number \\( 2^5 \\times 3^3 \\times 5^2 \\times 7^1 \\), the exponents are 5, 3, 2, and 1. Applying the formula:\n\n\\[\nd(n) = (5 + 1)(3 + 1)(2 + 1)(1 + 1) = 6 \\times 4 \\times 3 \\times 2\n\\]\n\nCalculating step-by-step:\n\n\\[\n6 \\times 4 = 24\n\\]\n\\[\n24 \\times 3 = 72\n\\]\n\\[\n72 \\times 2 = 144\n"
+    },
+    {
+      "id": "math_03",
+      "family": "math",
+      "correct": true,
+      "detail": "5050",
+      "returncode": 0,
+      "wall_s": 126.741,
+      "stats": {
+        "gen_tokens": 64,
+        "gen_secs": 42.13,
+        "tok_per_s": 1.52
+      },
+      "output_tail": "The sum of the first \\( n \\) positive integers is given by the formula \\( \\frac{n(n+1)}{2} \\). For \\( n = 100 \\), this becomes \\( \\frac{100 \\cdot 101}{2} = 5050 \\).\n\nFINAL_ANSWER: 5050\n"
+    },
+    {
+      "id": "math_04",
+      "family": "math",
+      "correct": true,
+      "detail": "36",
+      "returncode": 0,
+      "wall_s": 161.381,
+      "stats": {
+        "gen_tokens": 113,
+        "gen_secs": 69.08,
+        "tok_per_s": 1.64
+      },
+      "output_tail": "The average speed for the round trip is total distance divided by total time.\n\n- Time at 60 km/h: \\(180/60 = 3\\) hours  \n- Time at 90 km/h: \\(180/90 = 2\\) hours  \n- Total distance: \\(360\\) km  \n- Total time: \\(3 + 2 = 5\\) hours  \n\nAverage speed: \\(360/5 = 72\\) km/h  \n\nHalf of the average speed: \\(72/2 = 36\\) km/h  \n\nFINAL_ANSWER: 36\n"
+    },
+    {
+      "id": "aime_01",
+      "family": "aime",
+      "correct": true,
+      "detail": "24",
+      "returncode": 0,
+      "wall_s": 214.43,
+      "stats": {
+        "gen_tokens": 221,
+        "gen_secs": 131.89,
+        "tok_per_s": 1.68
+      },
+      "output_tail": "\\right\\rfloor = 20\\)\n2. Count the multiples of 25 (which contribute an extra factor of 5): \\(\\left\\lfloor \\frac{100}{25} \\right\\rfloor = 4\\)\n3. Count the multiples of 125 (which contribute yet another factor of 5, but 125 > 100, so this is 0): \\(\\left\\lfloor \\frac{100}{125} \\right\\rfloor = 0\\)\n\nAdding these together gives the total number of trailing zeros:\n\\[ 20 + 4 + 0 = 24 \\]\n\nFINAL_ANSWER: 24\n"
+    },
+    {
+      "id": "aime_02",
+      "family": "aime",
+      "correct": true,
+      "detail": "19",
+      "returncode": 0,
+      "wall_s": 256.837,
+      "stats": {
+        "gen_tokens": 255,
+        "gen_secs": 160.64,
+        "tok_per_s": 1.59
+      },
+      "output_tail": " positive n satisfying n\u22611 mod2, n\u22611 mod3, n\u22613 mod4, n\u22614 mod5. Should compute. I'll solve. n\u22611 mod lcm(2,3)=6 => n=1,7,13,19,25,31,37,43,49,55,61,67,73,79,85,91,97,103,109,115,... n\u22613 mod4 and n\u22614 mod5. n=6k+1. mod4: 2k+1\u22613 =>2k\u22612 mod4 => k odd. k=2m+1 => n=12m+7. mod5: 12m+7\u22612m+2\u22614 =>2m\u22612 mod5 => m\u22611 mod5 (inverse 2=3, 2m=2 =>m=1 mod5). m=5t+1 => n=12(5t+1)+7=60t+19. Smallest positive 19? Check \n"
+    },
+    {
+      "id": "aime_03",
+      "family": "aime",
+      "correct": true,
+      "detail": "210",
+      "returncode": 0,
+      "wall_s": 120.031,
+      "stats": {
+        "gen_tokens": 63,
+        "gen_secs": 34.5,
+        "tok_per_s": 1.83
+      },
+      "output_tail": "C(10, 4) = 10! / (4! * 6!) = (10 * 9 * 8 * 7) / (4 * 3 * 2 * 1) = 5040 / 24 = 210.\n\nFINAL_ANSWER: 210\n"
+    },
+    {
+      "id": "gpqa_01",
+      "family": "gpqa",
+      "correct": true,
+      "detail": "C",
+      "returncode": 0,
+      "wall_s": 138.378,
+      "stats": {
+        "gen_tokens": 25,
+        "gen_secs": 20.87,
+        "tok_per_s": 1.2
+      },
+      "output_tail": "C) H_n is real symmetric and orthogonal (H_n^T H_n = I)\n\nFINAL_ANSWER: C\n"
+    },
+    {
+      "id": "gpqa_02",
+      "family": "gpqa",
+      "correct": true,
+      "detail": "B",
+      "returncode": 0,
+      "wall_s": 225.31,
+      "stats": {
+        "gen_tokens": 158,
+        "gen_secs": 107.26,
+        "tok_per_s": 1.47
+      },
+      "output_tail": "s by \\(\\operatorname{sigmoid}(\\text{logits}) + b_e\\), their weights are obtained by renormalizing their original sigmoid scores:\n\n\\[\nw_e=\\frac{\\operatorname{sigmoid}(\\text{logit}_e)}\n{\\sum_{j\\in \\text{top-}k}\\operatorname{sigmoid}(\\text{logit}_j)},\\qquad e\\in \\text{top-}k,\n\\]\n\nwith \\(w_e=0\\) otherwise. These weights are nonnegative and sum to 1, so they form a convex combination.\n\nFINAL_ANSWER: B\n"
+    },
+    {
+      "id": "gpqa_03",
+      "family": "gpqa",
+      "correct": true,
+      "detail": "A",
+      "returncode": 0,
+      "wall_s": 121.785,
+      "stats": {
+        "gen_tokens": 6,
+        "gen_secs": 4.59,
+        "tok_per_s": 1.31
+      },
+      "output_tail": "FINAL_ANSWER: A\n"
+    },
+    {
+      "id": "code_01",
+      "family": "coding",
+      "correct": true,
+      "detail": "PASS",
+      "returncode": 0,
+      "wall_s": 172.805,
+      "stats": {
+        "gen_tokens": 129,
+        "gen_secs": 78.45,
+        "tok_per_s": 1.64
+      },
+      "output_tail": "\n    Returns the length of the longest strictly increasing subsequence in nums.\n    Runs in O(n log n) time and O(n) space.\n    \"\"\"\n    tails = []  # tails[i] = smallest ending value of an increasing subsequence of length i+1\n    for x in nums:\n        i = bisect_left(tails, x)\n        if i == len(tails):\n            tails.append(x)\n        else:\n            tails[i] = x\n    return len(tails)\n```\n"
+    },
+    {
+      "id": "code_02",
+      "family": "coding",
+      "correct": true,
+      "detail": "PASS",
+      "returncode": 0,
+      "wall_s": 188.31,
+      "stats": {
+        "gen_tokens": 139,
+        "gen_secs": 92.98,
+        "tok_per_s": 1.49
+      },
+      "output_tail": "ambda x: x[0])\n    \n    merged = [intervals[0]]\n    \n    for current in intervals[1:]:\n        last_merged = merged[-1]\n        \n        # If the current interval overlaps with the last merged interval, merge them\n        if current[0] <= last_merged[1]:\n            last_merged[1] = max(last_merged[1], current[1])\n        else:\n            merged.append(current)\n            \n    return merged\n```\n"
+    },
+    {
+      "id": "code_03",
+      "family": "coding",
+      "correct": false,
+      "detail": "rc=1 err=  File \"/tmp/tmpxascsgxx.py\", line 1\n    ```python\n    ^\nSyntaxError: invalid syntax\n",
+      "returncode": 0,
+      "wall_s": 258.461,
+      "stats": {
+        "gen_tokens": 255,
+        "gen_secs": 162.83,
+        "tok_per_s": 1.57
+      },
+      "output_tail": "len(b):\n        a, b = b, a\n\n    # previous_row[j] stores the edit distance between a[:i-1] and b[:j]\n    previous_row = list(range(len(a) + 1))\n\n    for i in range(1, len(b) + 1):\n        current_row = [i] + [0] * len(a)\n\n        for j in range(1, len(a) + 1):\n            if b[i - 1] == a[j - 1]:\n                current_row[j] = previous_row[j - 1]\n            else:\n                current_row[j\n"
+    }
+  ]
+}

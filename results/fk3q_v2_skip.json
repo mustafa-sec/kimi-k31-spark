@@ -1,0 +1,233 @@
+{
+  "label": "fk3q_v2_skip_w0065_k8",
+  "model": "$KIMI_DIR/runs/k31/spines/kimi-k3.1-pro-q4k-mixed.gguf",
+  "env_overrides": [
+    "DS4_K3_EXPERT_FK3X=$KIMI_DIR/runs/k31/fk3q/kimi_fk3q.fk3x",
+    "DS4_K3_UNIFIED_CACHE=1",
+    "DS4_K3_CACHE_POLICY=decay",
+    "DS4_K3_CACHE_DECAY=0.95",
+    "DS4_K3_DSA=$KIMI_DIR/runs/k31/spines/kimi-k3.1-pro-q4k-mixed.k3ix.bin",
+    "DS4_K3_CACHE_CAP=2048",
+    "DS4_K3_DRAFT=native",
+    "DS4_K3_DRAFT_CKPT=$KIMI_DIR/models/kimi-k3.1-pro-dspark",
+    "DS4_K3_DRAFT_WIDTH=15",
+    "DS4_K3_DRAFT_CONF=0.75",
+    "DS4_K3_DRAFT_CONF_MIN0=0.45",
+    "DS4_K3_VERIFY_ADMIT_EXACT=1",
+    "DS4_K3_EXPERT_THREADS=8",
+    "DS4_K3_SPLIT_READ=4",
+    "DS4_K3_EXPERT_SLOTS=24",
+    "DS4_K3_EXPERT_SKIP=1",
+    "DS4_K3_SKIP_WMIN=0.065",
+    "DS4_K3_SKIP_KEEP_MIN=8",
+    "DS4_K3_SKIP_RENORM=1"
+  ],
+  "total": 13,
+  "overall_acc_pct": 92.3076923076923,
+  "by_family": {
+    "aime": {
+      "n": 3,
+      "correct": 3,
+      "acc_pct": 100.0
+    },
+    "coding": {
+      "n": 3,
+      "correct": 2,
+      "acc_pct": 66.66666666666667
+    },
+    "gpqa": {
+      "n": 3,
+      "correct": 3,
+      "acc_pct": 100.0
+    },
+    "math": {
+      "n": 4,
+      "correct": 4,
+      "acc_pct": 100.0
+    }
+  },
+  "results": [
+    {
+      "id": "math_01",
+      "family": "math",
+      "correct": true,
+      "detail": "72",
+      "returncode": 0,
+      "wall_s": 88.138,
+      "stats": {
+        "gen_tokens": 40,
+        "gen_secs": 18.01,
+        "tok_per_s": 2.22
+      },
+      "output_tail": "Maya spends $48 on notebooks (12 \u00d7 $4) and $24 on pens (16 \u00d7 $1.50), for a total of $72.\n\nFINAL_ANSWER: 72\n"
+    },
+    {
+      "id": "math_02",
+      "family": "math",
+      "correct": true,
+      "detail": "144",
+      "returncode": 0,
+      "wall_s": 149.939,
+      "stats": {
+        "gen_tokens": 255,
+        "gen_secs": 78.93,
+        "tok_per_s": 3.23
+      },
+      "output_tail": " \\), then the number of positive divisors \\( d(n) \\) is given by:\n\n\\[\nd(n) = (a_1 + 1)(a_2 + 1) \\cdots (a_k + 1)\n\\]\n\nFor the number \\( 2^5 \\times 3^3 \\times 5^2 \\times 7^1 \\), the exponents are 5, 3, 2, and 1. Applying the formula:\n\n\\[\nd(n) = (5 + 1)(3 + 1)(2 + 1)(1 + 1) = 6 \\times 4 \\times 3 \\times 2\n\\]\n\nCalculating step by step:\n\n\\[\n6 \\times 4 = 24\n\\]\n\\[\n24 \\times 3 = 72\n\\]\n\\[\n72 \\times 2 = 144\n"
+    },
+    {
+      "id": "math_03",
+      "family": "math",
+      "correct": true,
+      "detail": "5050",
+      "returncode": 0,
+      "wall_s": 89.732,
+      "stats": {
+        "gen_tokens": 60,
+        "gen_secs": 23.92,
+        "tok_per_s": 2.51
+      },
+      "output_tail": "The sum of the first \\(n\\) positive integers is given by the formula \\(\\frac{n(n+1)}{2}\\). For \\(n = 100\\):\n\n\\[\n\\frac{100 \\cdot 101}{2} = 5050\n\\]\n\nFINAL_ANSWER: 5050\n"
+    },
+    {
+      "id": "math_04",
+      "family": "math",
+      "correct": true,
+      "detail": "36",
+      "returncode": 0,
+      "wall_s": 114.402,
+      "stats": {
+        "gen_tokens": 113,
+        "gen_secs": 43.49,
+        "tok_per_s": 2.6
+      },
+      "output_tail": "The average speed for the round trip is total distance divided by total time.\n\n- Total distance: \\(180 + 180 = 360\\) km\n- Time outbound: \\(180/60 = 3\\) hours\n- Time returning: \\(180/90 = 2\\) hours\n- Total time: \\(3 + 2 = 5\\) hours\n\nRound-trip average speed: \\(360/5 = 72\\) km/h.\n\nHalf of that average speed: \\(72/2 = 36\\) km/h.\n\nFINAL_ANSWER: 36\n"
+    },
+    {
+      "id": "aime_01",
+      "family": "aime",
+      "correct": true,
+      "detail": "24",
+      "returncode": 0,
+      "wall_s": 101.55,
+      "stats": {
+        "gen_tokens": 111,
+        "gen_secs": 41.33,
+        "tok_per_s": 2.69
+      },
+      "output_tail": "To find the number of trailing zeros in 100!, I need to count the number of times 10 divides 100!, which equals the number of factors of 5 in its prime factorization (since factors of 2 are more abundant).\n\nUsing Legendre's formula, the exponent of 5 in 100! is:\n\u230a100/5\u230b + \u230a100/25\u230b + \u230a100/125\u230b + ... = 20 + 4 + 0 = 24\n\nFINAL_ANSWER: 24\n"
+    },
+    {
+      "id": "aime_02",
+      "family": "aime",
+      "correct": true,
+      "detail": "19",
+      "returncode": 0,
+      "wall_s": 175.859,
+      "stats": {
+        "gen_tokens": 255,
+        "gen_secs": 103.03,
+        "tok_per_s": 2.47
+      },
+      "output_tail": " Numbers n\u22614 mod5: 4,9,14,19,24,29,34,39,44,49,54,59,... Check n\u22613 mod4: 4 mod4=0 no,9=1,14=2,19=3 yes and mod3 19=1 yes. So n=19 satisfies all: 19 mod2=1, mod3=1, mod4=3, mod5=4. Is there smaller? CRT unique mod60, so smallest positive 19. Check perhaps n= ? n=19 yes. I'll respond with explanation and end exact FINAL_ANSWER: 19. Make sure no trick: n leaves remainder 1 divided by2, remainder1 by\n"
+    },
+    {
+      "id": "aime_03",
+      "family": "aime",
+      "correct": true,
+      "detail": "210",
+      "returncode": 0,
+      "wall_s": 87.848,
+      "stats": {
+        "gen_tokens": 63,
+        "gen_secs": 22.13,
+        "tok_per_s": 2.85
+      },
+      "output_tail": "C(10, 4) = 10! / (4! * 6!) = (10 * 9 * 8 * 7) / (4 * 3 * 2 * 1) = 5040 / 24 = 210.\n\nFINAL_ANSWER: 210\n"
+    },
+    {
+      "id": "gpqa_01",
+      "family": "gpqa",
+      "correct": true,
+      "detail": "C",
+      "returncode": 0,
+      "wall_s": 115.209,
+      "stats": {
+        "gen_tokens": 54,
+        "gen_secs": 30.0,
+        "tok_per_s": 1.8
+      },
+      "output_tail": "The correct property is that H_n is real symmetric and orthogonal, meaning H_n^T H_n = I. This orthogonality ensures that the transform preserves dot products exactly in exact arithmetic, as orthogonal matrices preserve inner products and norms.\n\nFINAL_ANSWER: C\n"
+    },
+    {
+      "id": "gpqa_02",
+      "family": "gpqa",
+      "correct": true,
+      "detail": "B",
+      "returncode": 0,
+      "wall_s": 90.45,
+      "stats": {
+        "gen_tokens": 6,
+        "gen_secs": 4.49,
+        "tok_per_s": 1.33
+      },
+      "output_tail": "FINAL_ANSWER: B\n"
+    },
+    {
+      "id": "gpqa_03",
+      "family": "gpqa",
+      "correct": true,
+      "detail": "A",
+      "returncode": 0,
+      "wall_s": 88.608,
+      "stats": {
+        "gen_tokens": 6,
+        "gen_secs": 4.75,
+        "tok_per_s": 1.26
+      },
+      "output_tail": "FINAL_ANSWER: A\n"
+    },
+    {
+      "id": "code_01",
+      "family": "coding",
+      "correct": true,
+      "detail": "PASS",
+      "returncode": 0,
+      "wall_s": 113.5,
+      "stats": {
+        "gen_tokens": 111,
+        "gen_secs": 41.86,
+        "tok_per_s": 2.65
+      },
+      "output_tail": "_increasing_subseq_len(nums: list[int]) -> int:\n    \"\"\"\n    Returns the length of the longest strictly increasing subsequence in nums.\n    Runs in O(n log n) time using binary search on the tails array.\n    \"\"\"\n    tails = []\n    for x in nums:\n        i = bisect_left(tails, x)\n        if i == len(tails):\n            tails.append(x)\n        else:\n            tails[i] = x\n    return len(tails)\n```\n"
+    },
+    {
+      "id": "code_02",
+      "family": "coding",
+      "correct": true,
+      "detail": "PASS",
+      "returncode": 0,
+      "wall_s": 113.54,
+      "stats": {
+        "gen_tokens": 102,
+        "gen_secs": 41.49,
+        "tok_per_s": 2.46
+      },
+      "output_tail": "```python\ndef merge_intervals(intervals: list[list[int]]) -> list[list[int]]:\n    if not intervals:\n        return []\n    intervals.sort(key=lambda x: x[0])\n    merged = [intervals[0][:]]\n    for start, end in intervals[1:]:\n        last = merged[-1]\n        if start <= last[1]:\n            last[1] = max(last[1], end)\n        else:\n            merged.append([start, end])\n    return merged\n```\n"
+    },
+    {
+      "id": "code_03",
+      "family": "coding",
+      "correct": false,
+      "detail": "rc=1 err=  File \"/tmp/tmp61zqc6sn.py\", line 1\n    ```python\n    ^\nSyntaxError: invalid syntax\n",
+      "returncode": 0,
+      "wall_s": 162.212,
+      "stats": {
+        "gen_tokens": 255,
+        "gen_secs": 90.3,
+        "tok_per_s": 2.82
+      },
+      "output_tail": "e the DP row\n    previous_row = list(range(len(a) + 1))\n\n    for i in range(1, len(b) + 1):\n        current_row = [i] + [0] * len(a)\n        for j in range(1, len(a) + 1):\n            # Cost of substitution is 0 if characters match, 1 otherwise\n            substitution_cost = 0 if a[j - 1] == b[i - 1] else 1\n            current_row[j] = min(\n                previous_row[j] + 1,                   \n"
+    }
+  ]
+}

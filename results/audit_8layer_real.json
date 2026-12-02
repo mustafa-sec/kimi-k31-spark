@@ -1,0 +1,78 @@
+{
+  "layers": {
+    "L1": {
+      "n_val_tokens": 1024,
+      "n_experts_eval": 32,
+      "cos_mean": 0.9917214531451464,
+      "cos_min": 0.9895562529563904,
+      "sqnr_db_mean": 17.757193953308587,
+      "sqnr_db_min": 16.735631706794255,
+      "rel_err_pct_mean": 12.99609059933573
+    },
+    "L2": {
+      "n_val_tokens": 1024,
+      "n_experts_eval": 32,
+      "cos_mean": 0.9892092067748308,
+      "cos_min": 0.9863234758377075,
+      "sqnr_db_mean": 16.634599515200023,
+      "sqnr_db_min": 15.611435441893162,
+      "rel_err_pct_mean": 14.77388646453619
+    },
+    "L12": {
+      "n_val_tokens": 1024,
+      "n_experts_eval": 32,
+      "cos_mean": 0.9962674453854561,
+      "cos_min": 0.9960311055183411,
+      "sqnr_db_mean": 21.265710538817157,
+      "sqnr_db_min": 20.99372908010727,
+      "rel_err_pct_mean": 8.648735145106912
+    },
+    "L23": {
+      "n_val_tokens": 1024,
+      "n_experts_eval": 32,
+      "cos_mean": 0.994966534897685,
+      "cos_min": 0.9922211170196533,
+      "sqnr_db_mean": 20.20550040992147,
+      "sqnr_db_min": 18.076845262617553,
+      "rel_err_pct_mean": 9.912107128184289
+    },
+    "L45": {
+      "n_val_tokens": 1024,
+      "n_experts_eval": 32,
+      "cos_mean": 0.9806022942066193,
+      "cos_min": 0.978753924369812,
+      "sqnr_db_mean": 14.129368454054376,
+      "sqnr_db_min": 13.741725306382524,
+      "rel_err_pct_mean": 19.664460001513362
+    },
+    "L68": {
+      "n_val_tokens": 1024,
+      "n_experts_eval": 32,
+      "cos_mean": 0.9853097517043352,
+      "cos_min": 0.9598032832145691,
+      "sqnr_db_mean": 16.03247650636454,
+      "sqnr_db_min": 11.035122294717695,
+      "rel_err_pct_mean": 16.395733202807605
+    },
+    "L80": {
+      "n_val_tokens": 1024,
+      "n_experts_eval": 32,
+      "cos_mean": 0.9842443875968456,
+      "cos_min": 0.9724293947219849,
+      "sqnr_db_mean": 15.511356714478445,
+      "sqnr_db_min": 12.639767028068949,
+      "rel_err_pct_mean": 17.22966863308102
+    },
+    "L92": {
+      "n_val_tokens": 1024,
+      "n_experts_eval": 32,
+      "cos_mean": 0.9804990720003843,
+      "cos_min": 0.9722483158111572,
+      "sqnr_db_mean": 14.208984407993245,
+      "sqnr_db_min": 12.615864374068689,
+      "rel_err_pct_mean": 19.57331271842122
+    }
+  },
+  "overall_cos_mean": 0.9878525182139128,
+  "overall_sqnr_db_mean": 16.96814881251723
+}

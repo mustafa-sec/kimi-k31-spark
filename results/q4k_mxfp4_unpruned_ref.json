@@ -1,0 +1,226 @@
+{
+  "label": "q4k_mxfp4_unpruned_top16",
+  "model": "$KIMI_DIR/runs/k31/spines/kimi-k3.1-pro-q4k-mixed.gguf",
+  "env_overrides": [
+    "DS4_K3_EXPERT_FK3X=$KIMI_DIR/runs/k31/kimi_native.fk3x",
+    "DS4_K3_UNIFIED_CACHE=1",
+    "DS4_K3_CACHE_POLICY=decay",
+    "DS4_K3_CACHE_DECAY=0.95",
+    "DS4_K3_DSA=$KIMI_DIR/runs/k31/spines/kimi-k3.1-pro-q4k-mixed.k3ix.bin",
+    "DS4_K3_CACHE_CAP=2048",
+    "DS4_K3_DRAFT=native",
+    "DS4_K3_DRAFT_CKPT=$KIMI_DIR/models/kimi-k3.1-pro-dspark",
+    "DS4_K3_DRAFT_WIDTH=15",
+    "DS4_K3_DRAFT_CONF=0.75",
+    "DS4_K3_VERIFY_ADMIT_EXACT=1",
+    "DS4_K3_EXPERT_SKIP=0"
+  ],
+  "total": 13,
+  "overall_acc_pct": 92.3076923076923,
+  "by_family": {
+    "aime": {
+      "n": 3,
+      "correct": 3,
+      "acc_pct": 100.0
+    },
+    "coding": {
+      "n": 3,
+      "correct": 2,
+      "acc_pct": 66.66666666666667
+    },
+    "gpqa": {
+      "n": 3,
+      "correct": 3,
+      "acc_pct": 100.0
+    },
+    "math": {
+      "n": 4,
+      "correct": 4,
+      "acc_pct": 100.0
+    }
+  },
+  "results": [
+    {
+      "id": "math_01",
+      "family": "math",
+      "correct": true,
+      "detail": "72",
+      "returncode": 0,
+      "wall_s": 156.732,
+      "stats": {
+        "gen_tokens": 40,
+        "gen_secs": 64.08,
+        "tok_per_s": 0.62
+      },
+      "output_tail": "Maya spends $48 on notebooks (12 \u00d7 $4) and $24 on pens (16 \u00d7 $1.50), for a total of $72.\n\nFINAL_ANSWER: 72\n"
+    },
+    {
+      "id": "math_02",
+      "family": "math",
+      "correct": true,
+      "detail": "144",
+      "returncode": 0,
+      "wall_s": 424.891,
+      "stats": {
+        "gen_tokens": 229,
+        "gen_secs": 331.99,
+        "tok_per_s": 0.69
+      },
+      "output_tail": "mes p_2^{a_2} \\times \\cdots \\times p_k^{a_k} \\), then the number of positive divisors \\( d(n) \\) is given by:\n\n\\[\nd(n) = (a_1 + 1)(a_2 + 1) \\cdots (a_k + 1)\n\\]\n\nFor the number \\( 2^5 \\times 3^3 \\times 5^2 \\times 7^1 \\), the exponents are 5, 3, 2, and 1. Therefore, the number of positive divisors is:\n\n\\[\nd(n) = (5 + 1)(3 + 1)(2 + 1)(1 + 1) = 6 \\times 4 \\times 3 \\times 2 = 144\n\\]\n\nFINAL_ANSWER: 144\n"
+    },
+    {
+      "id": "math_03",
+      "family": "math",
+      "correct": true,
+      "detail": "5050",
+      "returncode": 0,
+      "wall_s": 196.973,
+      "stats": {
+        "gen_tokens": 65,
+        "gen_secs": 112.98,
+        "tok_per_s": 0.58
+      },
+      "output_tail": "The sum of the first \\( n \\) positive integers is given by the formula \\( \\frac{n(n+1)}{2} \\). For \\( n = 100 \\), the sum is \\( \\frac{100 \\times 101}{2} = 5050 \\).\n\nFINAL_ANSWER: 5050\n"
+    },
+    {
+      "id": "math_04",
+      "family": "math",
+      "correct": true,
+      "detail": "36",
+      "returncode": 0,
+      "wall_s": 251.574,
+      "stats": {
+        "gen_tokens": 113,
+        "gen_secs": 158.96,
+        "tok_per_s": 0.71
+      },
+      "output_tail": "The average speed for the round trip is total distance divided by total time.\n\n- Time at 60 km/h: \\(180/60 = 3\\) hours  \n- Time at 90 km/h: \\(180/90 = 2\\) hours  \n- Total distance: \\(360\\) km  \n- Total time: \\(3 + 2 = 5\\) hours  \n\nAverage speed: \\(360/5 = 72\\) km/h  \n\nHalf of the average speed: \\(72/2 = 36\\) km/h  \n\nFINAL_ANSWER: 36\n"
+    },
+    {
+      "id": "aime_01",
+      "family": "aime",
+      "correct": true,
+      "detail": "24",
+      "returncode": 0,
+      "wall_s": 282.587,
+      "stats": {
+        "gen_tokens": 131,
+        "gen_secs": 200.92,
+        "tok_per_s": 0.65
+      },
+      "output_tail": "To find the number of trailing zeros in 100!, I need to count the number of times 10 is a factor in the product. Since 10 = 2 \u00d7 5, and there are always more factors of 2 than 5, I count the factors of 5.\n\nThe number of factors of 5 in 100! is given by:\n\u230a100/5\u230b + \u230a100/25\u230b + \u230a100/125\u230b + ... = 20 + 4 + 0 = 24\n\nSo there are 24 trailing zeros in 100!.\n\nFINAL_ANSWER: 24\n"
+    },
+    {
+      "id": "aime_02",
+      "family": "aime",
+      "correct": true,
+      "detail": "19",
+      "returncode": 0,
+      "wall_s": 509.871,
+      "stats": {
+        "gen_tokens": 255,
+        "gen_secs": 411.74,
+        "tok_per_s": 0.62
+      },
+      "output_tail": "9,54,59... Check mod3=1 and mod4=3. n=19: mod2=1, mod3=1 (18+1), mod4=3, mod5=4 yes. So 19. Make sure no smaller: n \u22614 mod5 candidates 4,9,14,19; first satisfying all 19. Could present concise derivation. End exactly FINAL_ANSWER: 19. Perhaps note n=4 mod5 and n=3 mod4 candidates 19 mod20? Solve n=4+5k, mod4: 4+5k \u2261 k mod4? 4 mod4 0, 5k \u2261 k, so k \u22613 mod4, n=4+5(3+4t)=19+20t. Then n mod3: 19+20t \u2261\n"
+    },
+    {
+      "id": "aime_03",
+      "family": "aime",
+      "correct": true,
+      "detail": "210",
+      "returncode": 0,
+      "wall_s": 176.636,
+      "stats": {
+        "gen_tokens": 63,
+        "gen_secs": 92.01,
+        "tok_per_s": 0.68
+      },
+      "output_tail": "C(10, 4) = 10! / (4! * 6!) = (10 * 9 * 8 * 7) / (4 * 3 * 2 * 1) = 5040 / 24 = 210.\n\nFINAL_ANSWER: 210\n"
+    },
+    {
+      "id": "gpqa_01",
+      "family": "gpqa",
+      "correct": true,
+      "detail": "C",
+      "returncode": 0,
+      "wall_s": 167.395,
+      "stats": {
+        "gen_tokens": 25,
+        "gen_secs": 50.29,
+        "tok_per_s": 0.5
+      },
+      "output_tail": "C) H_n is real symmetric and orthogonal (H_n^T H_n = I)\n\nFINAL_ANSWER: C\n"
+    },
+    {
+      "id": "gpqa_02",
+      "family": "gpqa",
+      "correct": true,
+      "detail": "B",
+      "returncode": 0,
+      "wall_s": 326.672,
+      "stats": {
+        "gen_tokens": 121,
+        "gen_secs": 209.79,
+        "tok_per_s": 0.58
+      },
+      "output_tail": "n the top-k set; it does not enter the combination weights. After selection, the weights are obtained by renormalizing the sigmoid gate values over just those selected experts:\n\n\\[\nw_e=\\frac{\\sigma(x_e)}{\\sum_{j\\in \\text{top-}k}\\sigma(x_j)},\\qquad e\\in \\text{top-}k,\n\\]\n\nwith all other weights zero. This yields a convex combination because the weights are nonnegative and sum to 1.\n\nFINAL_ANSWER: B\n"
+    },
+    {
+      "id": "gpqa_03",
+      "family": "gpqa",
+      "correct": true,
+      "detail": "A",
+      "returncode": 0,
+      "wall_s": 126.663,
+      "stats": {
+        "gen_tokens": 6,
+        "gen_secs": 10.42,
+        "tok_per_s": 0.58
+      },
+      "output_tail": "FINAL_ANSWER: A\n"
+    },
+    {
+      "id": "code_01",
+      "family": "coding",
+      "correct": true,
+      "detail": "PASS",
+      "returncode": 0,
+      "wall_s": 215.743,
+      "stats": {
+        "gen_tokens": 76,
+        "gen_secs": 121.85,
+        "tok_per_s": 0.62
+      },
+      "output_tail": "```python\nfrom bisect import bisect_left\n\ndef longest_increasing_subseq_len(nums: list[int]) -> int:\n    tails = []\n    for num in nums:\n        idx = bisect_left(tails, num)\n        if idx == len(tails):\n            tails.append(num)\n        else:\n            tails[idx] = num\n    return len(tails)\n```\n"
+    },
+    {
+      "id": "code_02",
+      "family": "coding",
+      "correct": true,
+      "detail": "PASS",
+      "returncode": 0,
+      "wall_s": 282.76,
+      "stats": {
+        "gen_tokens": 125,
+        "gen_secs": 188.04,
+        "tok_per_s": 0.66
+      },
+      "output_tail": " # Sort intervals by their start time\n    intervals.sort(key=lambda x: x[0])\n    merged = [intervals[0]]\n\n    for current in intervals[1:]:\n        last = merged[-1]\n        # If current interval overlaps with the last merged interval, merge them\n        if current[0] <= last[1]:\n            last[1] = max(last[1], current[1])\n        else:\n            merged.append(current)\n\n    return merged\n```\n"
+    },
+    {
+      "id": "code_03",
+      "family": "coding",
+      "correct": false,
+      "detail": "rc=1 err=  File \"/tmp/tmpyrvv9scy.py\", line 1\n    ```python\n    ^\nSyntaxError: invalid syntax\n",
+      "returncode": 0,
+      "wall_s": 507.239,
+      "stats": {
+        "gen_tokens": 255,
+        "gen_secs": 412.05,
+        "tok_per_s": 0.62
+      },
+      "output_tail": "istance to transform an empty a into a prefix of b (just insertions)\n        current_row = [i] + [0] * len(a)\n\n        for j in range(1, len(a) + 1):\n            # Cost is 0 if characters match, 1 if substitution is needed\n            cost = 0 if a[j - 1] == b[i - 1] else 1\n\n            current_row[j] = min(\n                previous_row[j] + 1,      # Deletion\n                current_row[j - 1] +\n"
+    }
+  ]
+}

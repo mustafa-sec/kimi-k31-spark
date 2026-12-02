@@ -1,0 +1,758 @@
+{
+  "n_layers": 92,
+  "mean_cos": 0.855483,
+  "min_cos_layer": {
+    "layer": 79,
+    "n_tokens": 13919,
+    "cos": 0.563359,
+    "sqnr_db": 0.591,
+    "rel_drift_pct": 93.425,
+    "hessian_diag_corr": 0.995615
+  },
+  "max_drift_layer": {
+    "layer": 79,
+    "n_tokens": 13919,
+    "cos": 0.563359,
+    "sqnr_db": 0.591,
+    "rel_drift_pct": 93.425,
+    "hessian_diag_corr": 0.995615
+  },
+  "layers": [
+    {
+      "layer": 1,
+      "n_tokens": 13919,
+      "cos": 1.000092,
+      "sqnr_db": 240.0,
+      "rel_drift_pct": 0.0,
+      "hessian_diag_corr": 1.0
+    },
+    {
+      "layer": 2,
+      "n_tokens": 13919,
+      "cos": 0.999805,
+      "sqnr_db": 32.391,
+      "rel_drift_pct": 2.401,
+      "hessian_diag_corr": 0.999947
+    },
+    {
+      "layer": 3,
+      "n_tokens": 13919,
+      "cos": 0.999072,
+      "sqnr_db": 26.929,
+      "rel_drift_pct": 4.504,
+      "hessian_diag_corr": 0.999914
+    },
+    {
+      "layer": 4,
+      "n_tokens": 13919,
+      "cos": 0.998757,
+      "sqnr_db": 25.75,
+      "rel_drift_pct": 5.158,
+      "hessian_diag_corr": 0.999891
+    },
+    {
+      "layer": 5,
+      "n_tokens": 13919,
+      "cos": 0.998119,
+      "sqnr_db": 24.071,
+      "rel_drift_pct": 6.258,
+      "hessian_diag_corr": 0.999887
+    },
+    {
+      "layer": 6,
+      "n_tokens": 13919,
+      "cos": 0.998773,
+      "sqnr_db": 25.818,
+      "rel_drift_pct": 5.118,
+      "hessian_diag_corr": 0.999908
+    },
+    {
+      "layer": 7,
+      "n_tokens": 13919,
+      "cos": 0.998722,
+      "sqnr_db": 25.64,
+      "rel_drift_pct": 5.224,
+      "hessian_diag_corr": 0.999917
+    },
+    {
+      "layer": 8,
+      "n_tokens": 13919,
+      "cos": 0.998767,
+      "sqnr_db": 25.774,
+      "rel_drift_pct": 5.144,
+      "hessian_diag_corr": 0.999909
+    },
+    {
+      "layer": 9,
+      "n_tokens": 13919,
+      "cos": 0.998694,
+      "sqnr_db": 25.577,
+      "rel_drift_pct": 5.262,
+      "hessian_diag_corr": 0.999894
+    },
+    {
+      "layer": 10,
+      "n_tokens": 13919,
+      "cos": 0.998599,
+      "sqnr_db": 25.282,
+      "rel_drift_pct": 5.444,
+      "hessian_diag_corr": 0.999875
+    },
+    {
+      "layer": 11,
+      "n_tokens": 13919,
+      "cos": 0.998739,
+      "sqnr_db": 25.67,
+      "rel_drift_pct": 5.206,
+      "hessian_diag_corr": 0.999884
+    },
+    {
+      "layer": 12,
+      "n_tokens": 13919,
+      "cos": 0.999618,
+      "sqnr_db": 30.211,
+      "rel_drift_pct": 3.086,
+      "hessian_diag_corr": 0.999978
+    },
+    {
+      "layer": 13,
+      "n_tokens": 13919,
+      "cos": 0.996612,
+      "sqnr_db": 21.585,
+      "rel_drift_pct": 8.332,
+      "hessian_diag_corr": 0.999947
+    },
+    {
+      "layer": 14,
+      "n_tokens": 13919,
+      "cos": 0.994942,
+      "sqnr_db": 19.879,
+      "rel_drift_pct": 10.14,
+      "hessian_diag_corr": 0.999899
+    },
+    {
+      "layer": 15,
+      "n_tokens": 13919,
+      "cos": 0.993027,
+      "sqnr_db": 18.502,
+      "rel_drift_pct": 11.882,
+      "hessian_diag_corr": 0.999874
+    },
+    {
+      "layer": 16,
+      "n_tokens": 13919,
+      "cos": 0.992178,
+      "sqnr_db": 18.012,
+      "rel_drift_pct": 12.571,
+      "hessian_diag_corr": 0.999847
+    },
+    {
+      "layer": 17,
+      "n_tokens": 13919,
+      "cos": 0.992016,
+      "sqnr_db": 17.925,
+      "rel_drift_pct": 12.698,
+      "hessian_diag_corr": 0.999823
+    },
+    {
+      "layer": 18,
+      "n_tokens": 13919,
+      "cos": 0.990314,
+      "sqnr_db": 17.094,
+      "rel_drift_pct": 13.974,
+      "hessian_diag_corr": 0.999743
+    },
+    {
+      "layer": 19,
+      "n_tokens": 13919,
+      "cos": 0.986581,
+      "sqnr_db": 15.685,
+      "rel_drift_pct": 16.434,
+      "hessian_diag_corr": 0.999766
+    },
+    {
+      "layer": 20,
+      "n_tokens": 13919,
+      "cos": 0.983811,
+      "sqnr_db": 14.875,
+      "rel_drift_pct": 18.041,
+      "hessian_diag_corr": 0.999717
+    },
+    {
+      "layer": 21,
+      "n_tokens": 13919,
+      "cos": 0.985969,
+      "sqnr_db": 15.493,
+      "rel_drift_pct": 16.803,
+      "hessian_diag_corr": 0.999751
+    },
+    {
+      "layer": 22,
+      "n_tokens": 13919,
+      "cos": 0.990671,
+      "sqnr_db": 17.248,
+      "rel_drift_pct": 13.727,
+      "hessian_diag_corr": 0.999925
+    },
+    {
+      "layer": 23,
+      "n_tokens": 13919,
+      "cos": 0.993209,
+      "sqnr_db": 18.613,
+      "rel_drift_pct": 11.731,
+      "hessian_diag_corr": 0.999973
+    },
+    {
+      "layer": 24,
+      "n_tokens": 13919,
+      "cos": 0.996641,
+      "sqnr_db": 21.623,
+      "rel_drift_pct": 8.295,
+      "hessian_diag_corr": 0.999947
+    },
+    {
+      "layer": 25,
+      "n_tokens": 13919,
+      "cos": 0.994232,
+      "sqnr_db": 19.321,
+      "rel_drift_pct": 10.813,
+      "hessian_diag_corr": 0.999885
+    },
+    {
+      "layer": 26,
+      "n_tokens": 13919,
+      "cos": 0.991485,
+      "sqnr_db": 17.641,
+      "rel_drift_pct": 13.12,
+      "hessian_diag_corr": 0.999806
+    },
+    {
+      "layer": 27,
+      "n_tokens": 13919,
+      "cos": 0.991016,
+      "sqnr_db": 17.418,
+      "rel_drift_pct": 13.462,
+      "hessian_diag_corr": 0.999775
+    },
+    {
+      "layer": 28,
+      "n_tokens": 13919,
+      "cos": 0.989538,
+      "sqnr_db": 16.762,
+      "rel_drift_pct": 14.517,
+      "hessian_diag_corr": 0.999668
+    },
+    {
+      "layer": 29,
+      "n_tokens": 13919,
+      "cos": 0.989771,
+      "sqnr_db": 16.854,
+      "rel_drift_pct": 14.365,
+      "hessian_diag_corr": 0.999674
+    },
+    {
+      "layer": 30,
+      "n_tokens": 13919,
+      "cos": 0.990058,
+      "sqnr_db": 16.983,
+      "rel_drift_pct": 14.153,
+      "hessian_diag_corr": 0.999711
+    },
+    {
+      "layer": 31,
+      "n_tokens": 13919,
+      "cos": 0.993131,
+      "sqnr_db": 18.565,
+      "rel_drift_pct": 11.797,
+      "hessian_diag_corr": 0.99977
+    },
+    {
+      "layer": 32,
+      "n_tokens": 13919,
+      "cos": 0.993078,
+      "sqnr_db": 18.532,
+      "rel_drift_pct": 11.841,
+      "hessian_diag_corr": 0.9998
+    },
+    {
+      "layer": 33,
+      "n_tokens": 13919,
+      "cos": 0.991984,
+      "sqnr_db": 17.9,
+      "rel_drift_pct": 12.734,
+      "hessian_diag_corr": 0.999737
+    },
+    {
+      "layer": 34,
+      "n_tokens": 13919,
+      "cos": 0.992009,
+      "sqnr_db": 17.917,
+      "rel_drift_pct": 12.71,
+      "hessian_diag_corr": 0.999789
+    },
+    {
+      "layer": 35,
+      "n_tokens": 13919,
+      "cos": 0.993313,
+      "sqnr_db": 18.677,
+      "rel_drift_pct": 11.645,
+      "hessian_diag_corr": 0.999814
+    },
+    {
+      "layer": 36,
+      "n_tokens": 13919,
+      "cos": 0.991012,
+      "sqnr_db": 17.415,
+      "rel_drift_pct": 13.467,
+      "hessian_diag_corr": 0.999779
+    },
+    {
+      "layer": 37,
+      "n_tokens": 13919,
+      "cos": 0.991697,
+      "sqnr_db": 17.754,
+      "rel_drift_pct": 12.952,
+      "hessian_diag_corr": 0.999695
+    },
+    {
+      "layer": 38,
+      "n_tokens": 13919,
+      "cos": 0.990293,
+      "sqnr_db": 17.079,
+      "rel_drift_pct": 13.997,
+      "hessian_diag_corr": 0.999649
+    },
+    {
+      "layer": 39,
+      "n_tokens": 13919,
+      "cos": 0.990714,
+      "sqnr_db": 17.27,
+      "rel_drift_pct": 13.693,
+      "hessian_diag_corr": 0.999605
+    },
+    {
+      "layer": 40,
+      "n_tokens": 13919,
+      "cos": 0.985597,
+      "sqnr_db": 15.382,
+      "rel_drift_pct": 17.018,
+      "hessian_diag_corr": 0.999616
+    },
+    {
+      "layer": 41,
+      "n_tokens": 13919,
+      "cos": 0.983024,
+      "sqnr_db": 14.669,
+      "rel_drift_pct": 18.474,
+      "hessian_diag_corr": 0.999582
+    },
+    {
+      "layer": 42,
+      "n_tokens": 13919,
+      "cos": 0.978145,
+      "sqnr_db": 13.58,
+      "rel_drift_pct": 20.942,
+      "hessian_diag_corr": 0.999553
+    },
+    {
+      "layer": 43,
+      "n_tokens": 13919,
+      "cos": 0.977168,
+      "sqnr_db": 13.391,
+      "rel_drift_pct": 21.402,
+      "hessian_diag_corr": 0.999605
+    },
+    {
+      "layer": 44,
+      "n_tokens": 13919,
+      "cos": 0.979072,
+      "sqnr_db": 13.764,
+      "rel_drift_pct": 20.503,
+      "hessian_diag_corr": 0.999479
+    },
+    {
+      "layer": 45,
+      "n_tokens": 13919,
+      "cos": 0.976329,
+      "sqnr_db": 13.232,
+      "rel_drift_pct": 21.796,
+      "hessian_diag_corr": 0.999468
+    },
+    {
+      "layer": 46,
+      "n_tokens": 13919,
+      "cos": 0.97876,
+      "sqnr_db": 13.699,
+      "rel_drift_pct": 20.656,
+      "hessian_diag_corr": 0.999601
+    },
+    {
+      "layer": 47,
+      "n_tokens": 13919,
+      "cos": 0.975283,
+      "sqnr_db": 13.046,
+      "rel_drift_pct": 22.27,
+      "hessian_diag_corr": 0.999664
+    },
+    {
+      "layer": 48,
+      "n_tokens": 13919,
+      "cos": 0.983842,
+      "sqnr_db": 14.882,
+      "rel_drift_pct": 18.025,
+      "hessian_diag_corr": 0.999737
+    },
+    {
+      "layer": 49,
+      "n_tokens": 13919,
+      "cos": 0.980196,
+      "sqnr_db": 14.011,
+      "rel_drift_pct": 19.928,
+      "hessian_diag_corr": 0.999327
+    },
+    {
+      "layer": 50,
+      "n_tokens": 13919,
+      "cos": 0.952288,
+      "sqnr_db": 10.204,
+      "rel_drift_pct": 30.89,
+      "hessian_diag_corr": 0.998815
+    },
+    {
+      "layer": 51,
+      "n_tokens": 13919,
+      "cos": 0.946134,
+      "sqnr_db": 9.68,
+      "rel_drift_pct": 32.81,
+      "hessian_diag_corr": 0.998999
+    },
+    {
+      "layer": 52,
+      "n_tokens": 13919,
+      "cos": 0.930948,
+      "sqnr_db": 8.596,
+      "rel_drift_pct": 37.172,
+      "hessian_diag_corr": 0.997717
+    },
+    {
+      "layer": 53,
+      "n_tokens": 13919,
+      "cos": 0.896177,
+      "sqnr_db": 6.835,
+      "rel_drift_pct": 45.526,
+      "hessian_diag_corr": 0.996552
+    },
+    {
+      "layer": 54,
+      "n_tokens": 13919,
+      "cos": 0.853868,
+      "sqnr_db": 5.361,
+      "rel_drift_pct": 53.945,
+      "hessian_diag_corr": 0.994665
+    },
+    {
+      "layer": 55,
+      "n_tokens": 13919,
+      "cos": 0.859634,
+      "sqnr_db": 5.517,
+      "rel_drift_pct": 52.985,
+      "hessian_diag_corr": 0.996097
+    },
+    {
+      "layer": 56,
+      "n_tokens": 13919,
+      "cos": 0.850189,
+      "sqnr_db": 5.235,
+      "rel_drift_pct": 54.731,
+      "hessian_diag_corr": 0.996246
+    },
+    {
+      "layer": 57,
+      "n_tokens": 13919,
+      "cos": 0.807122,
+      "sqnr_db": 4.136,
+      "rel_drift_pct": 62.116,
+      "hessian_diag_corr": 0.99137
+    },
+    {
+      "layer": 58,
+      "n_tokens": 13919,
+      "cos": 0.765597,
+      "sqnr_db": 3.289,
+      "rel_drift_pct": 68.474,
+      "hessian_diag_corr": 0.989867
+    },
+    {
+      "layer": 59,
+      "n_tokens": 13919,
+      "cos": 0.755498,
+      "sqnr_db": 3.106,
+      "rel_drift_pct": 69.933,
+      "hessian_diag_corr": 0.994017
+    },
+    {
+      "layer": 60,
+      "n_tokens": 13919,
+      "cos": 0.78164,
+      "sqnr_db": 3.585,
+      "rel_drift_pct": 66.187,
+      "hessian_diag_corr": 0.995545
+    },
+    {
+      "layer": 61,
+      "n_tokens": 13919,
+      "cos": 0.747048,
+      "sqnr_db": 2.95,
+      "rel_drift_pct": 71.207,
+      "hessian_diag_corr": 0.993807
+    },
+    {
+      "layer": 62,
+      "n_tokens": 13919,
+      "cos": 0.715714,
+      "sqnr_db": 2.454,
+      "rel_drift_pct": 75.384,
+      "hessian_diag_corr": 0.99334
+    },
+    {
+      "layer": 63,
+      "n_tokens": 13919,
+      "cos": 0.690368,
+      "sqnr_db": 2.092,
+      "rel_drift_pct": 78.595,
+      "hessian_diag_corr": 0.99445
+    },
+    {
+      "layer": 64,
+      "n_tokens": 13919,
+      "cos": 0.683552,
+      "sqnr_db": 1.987,
+      "rel_drift_pct": 79.552,
+      "hessian_diag_corr": 0.992387
+    },
+    {
+      "layer": 65,
+      "n_tokens": 13919,
+      "cos": 0.646017,
+      "sqnr_db": 1.498,
+      "rel_drift_pct": 84.155,
+      "hessian_diag_corr": 0.992604
+    },
+    {
+      "layer": 66,
+      "n_tokens": 13919,
+      "cos": 0.641392,
+      "sqnr_db": 1.444,
+      "rel_drift_pct": 84.685,
+      "hessian_diag_corr": 0.994667
+    },
+    {
+      "layer": 67,
+      "n_tokens": 13919,
+      "cos": 0.632213,
+      "sqnr_db": 1.332,
+      "rel_drift_pct": 85.787,
+      "hessian_diag_corr": 0.99437
+    },
+    {
+      "layer": 68,
+      "n_tokens": 13919,
+      "cos": 0.653292,
+      "sqnr_db": 1.594,
+      "rel_drift_pct": 83.238,
+      "hessian_diag_corr": 0.996404
+    },
+    {
+      "layer": 69,
+      "n_tokens": 13919,
+      "cos": 0.646078,
+      "sqnr_db": 1.506,
+      "rel_drift_pct": 84.08,
+      "hessian_diag_corr": 0.996404
+    },
+    {
+      "layer": 70,
+      "n_tokens": 13919,
+      "cos": 0.676159,
+      "sqnr_db": 1.895,
+      "rel_drift_pct": 80.4,
+      "hessian_diag_corr": 0.996958
+    },
+    {
+      "layer": 71,
+      "n_tokens": 13919,
+      "cos": 0.669304,
+      "sqnr_db": 1.803,
+      "rel_drift_pct": 81.258,
+      "hessian_diag_corr": 0.997188
+    },
+    {
+      "layer": 72,
+      "n_tokens": 13919,
+      "cos": 0.683662,
+      "sqnr_db": 1.977,
+      "rel_drift_pct": 79.64,
+      "hessian_diag_corr": 0.997184
+    },
+    {
+      "layer": 73,
+      "n_tokens": 13919,
+      "cos": 0.681606,
+      "sqnr_db": 1.952,
+      "rel_drift_pct": 79.871,
+      "hessian_diag_corr": 0.995366
+    },
+    {
+      "layer": 74,
+      "n_tokens": 13919,
+      "cos": 0.623087,
+      "sqnr_db": 1.218,
+      "rel_drift_pct": 86.916,
+      "hessian_diag_corr": 0.994791
+    },
+    {
+      "layer": 75,
+      "n_tokens": 13919,
+      "cos": 0.621883,
+      "sqnr_db": 1.203,
+      "rel_drift_pct": 87.061,
+      "hessian_diag_corr": 0.996366
+    },
+    {
+      "layer": 76,
+      "n_tokens": 13919,
+      "cos": 0.596498,
+      "sqnr_db": 0.92,
+      "rel_drift_pct": 89.949,
+      "hessian_diag_corr": 0.994286
+    },
+    {
+      "layer": 77,
+      "n_tokens": 13919,
+      "cos": 0.574366,
+      "sqnr_db": 0.698,
+      "rel_drift_pct": 92.274,
+      "hessian_diag_corr": 0.994968
+    },
+    {
+      "layer": 78,
+      "n_tokens": 13919,
+      "cos": 0.576075,
+      "sqnr_db": 0.722,
+      "rel_drift_pct": 92.028,
+      "hessian_diag_corr": 0.996533
+    },
+    {
+      "layer": 79,
+      "n_tokens": 13919,
+      "cos": 0.563359,
+      "sqnr_db": 0.591,
+      "rel_drift_pct": 93.425,
+      "hessian_diag_corr": 0.995615
+    },
+    {
+      "layer": 80,
+      "n_tokens": 13919,
+      "cos": 0.579772,
+      "sqnr_db": 0.758,
+      "rel_drift_pct": 91.639,
+      "hessian_diag_corr": 0.99773
+    },
+    {
+      "layer": 81,
+      "n_tokens": 13919,
+      "cos": 0.64985,
+      "sqnr_db": 1.552,
+      "rel_drift_pct": 83.636,
+      "hessian_diag_corr": 0.99824
+    },
+    {
+      "layer": 82,
+      "n_tokens": 13919,
+      "cos": 0.637475,
+      "sqnr_db": 1.396,
+      "rel_drift_pct": 85.149,
+      "hessian_diag_corr": 0.998615
+    },
+    {
+      "layer": 83,
+      "n_tokens": 13919,
+      "cos": 0.722012,
+      "sqnr_db": 2.564,
+      "rel_drift_pct": 74.441,
+      "hessian_diag_corr": 0.9994
+    },
+    {
+      "layer": 84,
+      "n_tokens": 13919,
+      "cos": 0.589889,
+      "sqnr_db": 0.864,
+      "rel_drift_pct": 90.532,
+      "hessian_diag_corr": 0.997191
+    },
+    {
+      "layer": 85,
+      "n_tokens": 13919,
+      "cos": 0.595755,
+      "sqnr_db": 0.906,
+      "rel_drift_pct": 90.095,
+      "hessian_diag_corr": 0.996107
+    },
+    {
+      "layer": 86,
+      "n_tokens": 13919,
+      "cos": 0.59352,
+      "sqnr_db": 0.88,
+      "rel_drift_pct": 90.37,
+      "hessian_diag_corr": 0.995542
+    },
+    {
+      "layer": 87,
+      "n_tokens": 13919,
+      "cos": 0.625856,
+      "sqnr_db": 1.27,
+      "rel_drift_pct": 86.401,
+      "hessian_diag_corr": 0.998408
+    },
+    {
+      "layer": 88,
+      "n_tokens": 13919,
+      "cos": 0.614093,
+      "sqnr_db": 1.104,
+      "rel_drift_pct": 88.063,
+      "hessian_diag_corr": 0.997698
+    },
+    {
+      "layer": 89,
+      "n_tokens": 13919,
+      "cos": 0.700787,
+      "sqnr_db": 2.203,
+      "rel_drift_pct": 77.596,
+      "hessian_diag_corr": 0.999086
+    },
+    {
+      "layer": 90,
+      "n_tokens": 13919,
+      "cos": 0.669206,
+      "sqnr_db": 1.8,
+      "rel_drift_pct": 81.279,
+      "hessian_diag_corr": 0.997039
+    },
+    {
+      "layer": 91,
+      "n_tokens": 13919,
+      "cos": 0.733993,
+      "sqnr_db": 2.747,
+      "rel_drift_pct": 72.883,
+      "hessian_diag_corr": 0.998498
+    },
+    {
+      "layer": 92,
+      "n_tokens": 13919,
+      "cos": 0.717003,
+      "sqnr_db": 2.492,
+      "rel_drift_pct": 75.056,
+      "hessian_diag_corr": 0.997917
+    }
+  ]
+}

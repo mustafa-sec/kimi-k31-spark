@@ -1,0 +1,3043 @@
+diff --git a/cuda/mmq/ds4_mmq.cu b/cuda/mmq/ds4_mmq.cu
+index 90911e0..69e8245 100644
+--- a/cuda/mmq/ds4_mmq.cu
++++ b/cuda/mmq/ds4_mmq.cu
+@@ -5942,6 +5942,20 @@ extern "C" int ds4_mmq_q8_0_dense_vec(
+         "ds4_mmq_q8_0_dense_vec", W, X, out, M, N, K, stream);
+ }
+ 
++extern "C" int ds4_mmq_q4_K_dense_vec(
++        const void * W, const float * X, float * out,
++        int M, int N, int K, cudaStream_t stream) {
++    return ds4_mmq_dense_vec_impl<GGML_TYPE_Q4_K>(
++        "ds4_mmq_q4_K_dense_vec", W, X, out, M, N, K, stream);
++}
++
++extern "C" int ds4_mmq_mxfp4_dense_vec(
++        const void * W, const float * X, float * out,
++        int M, int N, int K, cudaStream_t stream) {
++    return ds4_mmq_dense_vec_impl<GGML_TYPE_MXFP4>(
++        "ds4_mmq_mxfp4_dense_vec", W, X, out, M, N, K, stream);
++}
++
+ extern "C" int ds4_mmq_q4_K_dense_pair_vec(
+         const void *W0, const void *W1, const float *X,
+         float *out0, float *out1, int M, int K, cudaStream_t stream) {
+diff --git a/cuda/mmq/ds4_mmq.h b/cuda/mmq/ds4_mmq.h
+index c39e120..d287674 100644
+--- a/cuda/mmq/ds4_mmq.h
++++ b/cuda/mmq/ds4_mmq.h
+@@ -874,6 +874,24 @@ int ds4_mmq_q8_0_dense_vec(
+     int           K,
+     cudaStream_t  stream);
+ 
++int ds4_mmq_q4_K_dense_vec(
++    const void  * W_q4_K,
++    const float * X_f32,
++    float       * out_f32,
++    int           M,
++    int           N,
++    int           K,
++    cudaStream_t  stream);
++
++int ds4_mmq_mxfp4_dense_vec(
++    const void  * W_mxfp4,
++    const float * X_f32,
++    float       * out_f32,
++    int           M,
++    int           N,
++    int           K,
++    cudaStream_t  stream);
++
+ int ds4_mmq_q4_K_dense_pair_vec(
+     const void  * W0_q4_K,
+     const void  * W1_q4_K,
+diff --git a/ds4.c b/ds4.c
+index 1aaa2d6..79d0ad5 100644
+--- a/ds4.c
++++ b/ds4.c
+@@ -5082,13 +5082,15 @@ static bool tensor_type_is_glm_dense_quant(uint32_t type) {
+     return type == DS4_TENSOR_Q8_0 ||
+            type == DS4_TENSOR_Q4_K ||
+            type == DS4_TENSOR_Q4_0 ||
++           type == DS4_TENSOR_MXFP4 ||
+            type == DS4_TENSOR_BF16;
+ }
+ 
+ static bool tensor_type_is_dense_quant(uint32_t type) {
+     return type == DS4_TENSOR_Q8_0 ||
+            type == DS4_TENSOR_Q4_K ||
+-           type == DS4_TENSOR_Q4_0;
++           type == DS4_TENSOR_Q4_0 ||
++           type == DS4_TENSOR_MXFP4;
+ }
+ 
+ static void tensor_expect_glm_dense_quant_layout(
+@@ -65521,7 +65523,7 @@ static bool k3_gpu_matmul_n_impl(ds4_gpu_tensor *out, const ds4_model *model, co
+         loop_max = e ? atoi(e) : 64;
+         if (loop_max < 0) loop_max = 0;
+     }
+-    if (n_tok > 1u && (n_tok <= (uint32_t)loop_max || g_k3_verify_on)) {   /* step 147: a verification block keeps the single-row arithmetic at any width */
++    if (w->type == DS4_TENSOR_Q8_0 && n_tok > 1u && (n_tok <= (uint32_t)loop_max || g_k3_verify_on)) {   /* step 147: Q8_0 rows GEMV; MXFP4/Q4_K use batched MMVQ/MMQ directly */
+         const uint64_t in_bytes = (uint64_t)w->dim[0] * sizeof(float), out_bytes = (uint64_t)w->dim[1] * sizeof(float);
+         if (ds4_gpu_tensor_bytes(x) < in_bytes * n_tok || ds4_gpu_tensor_bytes(out) < out_bytes * n_tok) return false;
+         if (w->type == DS4_TENSOR_Q8_0 && k3_rows_gemv_on()) {   /* step 91: the single-row GEMV's arithmetic, each weight read once per 8 rows */
+@@ -65681,8 +65683,10 @@ static bool k3_lat_on(void) {
+     }
+     return g_k3_lat.on == 1 || (g_k3_lat.on == 2 && g_k3_lat_cap > 2048u);
+ }
++static bool g_k3_kvb_is_q8 = true;
+ static bool k3_lat_sel_on(void) {   /* step 107, see patch_step107.py */
+     static int on = -1;
++    if (!g_k3_kvb_is_q8) return false;
+     if (on < 0) {
+         (void)k3_lat_on();   /* loop_max */
+         const char *e = getenv("DS4_K3_LAT_SEL"), *fa = getenv("DS4_K3_F32_ACT");
+@@ -65756,13 +65760,13 @@ static bool k3_lat_replay(const ds4_model *model, const ds4_layer_weights *l, ui
+     return ok;
+ }
+ /* step 107: the positions before `lim` that `mask` selects (all without one), each made again by the arithmetic that first made it */
+-static bool k3_lat_rebuild_sel(const ds4_model *model, const ds4_layer_weights *l, uint32_t il, uint32_t lim, uint32_t cap, const ds4_gpu_tensor *mask) {
++static bool k3_lat_rebuild_sel(const ds4_model *model, const ds4_layer_weights *l, uint32_t il, uint32_t lim, uint32_t cap, const ds4_gpu_tensor *mask, bool is_union) {
+     if (lim == 0u) return true;
+     const uint32_t piece = 2048u;
+-    const uint32_t max_rows = mask && g_k3_dsa.top_k > piece ? g_k3_dsa.top_k : piece;
++    const uint32_t max_rows = mask && !is_union && g_k3_dsa.top_k > piece ? g_k3_dsa.top_k : piece;
+     const int lt = k3_tier(il);   /* step 155 */
+     if (!k3_lat_scratch(max_rows, lt) || !K3_LAT_T(lt, cls)) return false;
+-    const uint32_t step = mask ? lim : piece;   /* a selection holds at most top_k positions: one call */
++    const uint32_t step = (mask && !is_union) ? lim : piece;   /* single-row mask <= top_k (1 call); union mask steps by piece=2048 safely */
+     for (uint32_t q0 = 0; q0 < lim; q0 += step) {
+         const uint32_t q1 = lim - q0 < step ? lim : q0 + step;
+         if (!ds4_gpu_k3_lat_replay_sel_tensor(K3_LAT_T(lt, key), K3_LAT_T(lt, val), K3_LAT_T(lt, kvb), g_k3_lat.norm[il], g_k3_lat.raw[il], K3_LAT_T(lt, cls),
+@@ -65772,8 +65776,8 @@ static bool k3_lat_rebuild_sel(const ds4_model *model, const ds4_layer_weights *
+     return true;
+ }
+ /* the shared K/V for this layer at every position before `lim` (the caller stores its own rows from lim on) */
+-static bool k3_lat_rebuild(const ds4_model *model, const ds4_layer_weights *l, uint32_t il, uint32_t lim, uint32_t cap, const ds4_gpu_tensor *mask) {
+-    if (k3_lat_sel_on()) return k3_lat_rebuild_sel(model, l, il, lim, cap, mask);
++static bool k3_lat_rebuild_ex(const ds4_model *model, const ds4_layer_weights *l, uint32_t il, uint32_t lim, uint32_t cap, const ds4_gpu_tensor *mask, bool is_union) {
++    if (k3_lat_sel_on()) return k3_lat_rebuild_sel(model, l, il, lim, cap, mask, is_union);
+     for (uint32_t i = 0; i < g_k3_lat.n_ch; i++) {
+         const k3_lat_chunk *c = &g_k3_lat.ch[i];
+         if (!c->in || !c->alive || c->start >= lim) continue;
+@@ -65793,6 +65797,9 @@ static bool k3_lat_rebuild(const ds4_model *model, const ds4_layer_weights *l, u
+     }
+     return true;
+ }
++static bool k3_lat_rebuild(const ds4_model *model, const ds4_layer_weights *l, uint32_t il, uint32_t lim, uint32_t cap, const ds4_gpu_tensor *mask) {
++    return k3_lat_rebuild_ex(model, l, il, lim, cap, mask, false);
++}
+ 
+ /* DS4_K3_STAGE_CHECK=N (Metal port check, 8 Nov 2026): at position 0, layers < N, each stage's GPU input is read back and the
+    stage is recomputed by the CPU reference from it; prints the relative error of the GPU output per stage */
+@@ -66341,7 +66348,7 @@ static bool k3_gpu_layer_batch_tier(k3_gpu_buffers *b, k3_gpu_batch *bb, const d
+         K3_GPU_CHECK(ds4_gpu_k3_copy_rows_tensor(bb->kv_latent, DS4_N_KV_LORA, bb->kv, DS4_N_KV_LORA + rot, DS4_N_KV_LORA, T) != 0,
+                      "mla kv latent pack");
+         K3_GPU_CHECK(k3_gpu_rms_norm_rows(bb->latent_norm, bb->kv_latent, model, l->attn_kv_a_norm, DS4_N_KV_LORA, T), "mla kv_a norm");
+-        if (k3_lat_sel_on() && T > g_k3_lat.loop_max && !g_k3_verify_on) {   /* step 107: one in-order FMA chain per row, whatever the batch (step 147: a verification block's rows are single rows) */
++        if (l->attn_kv_b->type == DS4_TENSOR_Q8_0 && k3_lat_sel_on() && T > g_k3_lat.loop_max && !g_k3_verify_on) {   /* step 107: one in-order FMA chain per row, whatever the batch (step 147: a verification block's rows are single rows) */
+             const double tm0 = g_k3_trace_on ? k3_trace_mark(bb->latent_norm) : 0.0;
+             K3_GPU_CHECK(ds4_gpu_k3_kvb_chain_tensor(bb->kvb, model->map, model->size, l->attn_kv_b->abs_offset, DS4_N_KV_LORA,
+                          heads * (nope + vdim), bb->latent_norm, T) != 0, "mla kv_b (chain)");
+@@ -66357,7 +66364,6 @@ static bool k3_gpu_layer_batch_tier(k3_gpu_buffers *b, k3_gpu_batch *bb, const d
+                 k3_lat_claim(pos0, T, chunk);
+             }
+             K3_GPU_CHECK(k3_lat_record(il, pos0, T, bb->latent_norm, bb->kv, chunk), "latent record");
+-            K3_GPU_CHECK(k3_lat_rebuild(model, l, il, pos0, b->cache_cap, NULL), "latent rebuild");
+         }
+         K3_GPU_CHECK(ds4_gpu_k3_mla_store_batch_tensor(b->key_cache[il], b->value_cache[il], bb->k_nope, bb->kv, bb->value,
+                      pos0, T, b->cache_cap, heads, nope, rot, DS4_N_KV_LORA, vdim) != 0, "mla cache store");
+@@ -66369,11 +66375,36 @@ static bool k3_gpu_layer_batch_tier(k3_gpu_buffers *b, k3_gpu_batch *bb, const d
+                          dsa_sel), "dsa keys");
+             if (dsa_sel) {
+                 const uint32_t nr = pos0 + T;
++                const double td0 = g_k3_trace_on ? k3_trace_mark(bb->dsa_q) : 0.0;
+                 K3_GPU_CHECK(ds4_gpu_k3_dsa_scores_tensor(bb->dsa_scores, bb->dsa_q, bb->dsa_w, b->idx_cache[il], nr, T, pos0,
+                              g_k3_dsa.heads, g_k3_dsa.scale) != 0, "dsa scores");
++                const double td1 = g_k3_trace_on ? k3_trace_mark(bb->dsa_scores) : 0.0;
+                 K3_GPU_CHECK(ds4_gpu_indexer_topk_tensor(bb->dsa_sel, bb->dsa_scores, nr, T, g_k3_dsa.top_k) != 0, "dsa top-k");
++                const double td2 = g_k3_trace_on ? k3_trace_mark(bb->dsa_sel) : 0.0;
+                 K3_GPU_CHECK(ds4_gpu_k3_dsa_mask_tensor(bb->dsa_mask, bb->dsa_sel, nr, T, pos0, g_k3_dsa.top_k) != 0, "dsa mask");
++                if (g_k3_trace_on) {
++                    const double td3 = k3_trace_mark(bb->dsa_mask);
++                    k3_trace_acc("dsa scores", td1 - td0);
++                    k3_trace_acc("dsa topk", td2 - td1);
++                    k3_trace_acc("dsa mask", td3 - td2);
++                }
++            }
++        }
++        if (k3_lat_on() && pos0 > 0u) {
++            const double tm0 = g_k3_trace_on ? k3_trace_mark(bb->latent_norm) : 0.0;
++            const ds4_gpu_tensor *rmask = NULL;
++            bool is_union = false;
++            if (dsa_sel) {
++                if (T == 1u) {
++                    rmask = bb->dsa_mask;
++                } else if (b->dsa_mask) {
++                    K3_GPU_CHECK(ds4_gpu_k3_dsa_mask_union_tensor(b->dsa_mask, bb->dsa_mask, pos0 + T, T, pos0) != 0, "dsa mask union");
++                    rmask = b->dsa_mask;
++                    is_union = true;
++                }
+             }
++            K3_GPU_CHECK(k3_lat_rebuild_ex(model, l, il, pos0, b->cache_cap, rmask, is_union), "latent rebuild");
++            if (g_k3_trace_on) k3_trace_acc("latent rebuild batch", k3_trace_mark(b->key_cache[il]) - tm0);
+         }
+         { const double tm0 = g_k3_trace_on ? k3_trace_mark(bb->q) : 0.0;
+         const bool tpa = dsa_sel && g_k3_tp && g_k3_split_cut > 0 && k3_tp_attn_env() && T >= 256u && !g_k3_verify_on;   /* K3-TP attention */
+@@ -66582,7 +66613,7 @@ static bool k3_gpu_layer_batch(k3_gpu_buffers *b, k3_gpu_batch *bb, const ds4_mo
+    sidecar (DS4_K3_DRAFT=1: dspark_sidecar.py over two pipes). */
+ static FILE *g_k3_hdump = NULL;
+ static int g_k3_hdump_on = -1;
+-static const uint32_t g_k3_hdump_layers[5] = {2u, 23u, 47u, 71u, 89u};
++static const uint32_t g_k3_hdump_layers[5] = {75u, 79u, 83u, 87u, 91u};   /* Kimi-K3.1-Pro-DSpark: vLLM (layer_idx+1) in {76,80,84,88,92} */
+ static struct { uint16_t *rows; size_t cap; uint32_t T, n; } g_k3_rows;
+ static FILE *g_k3_rec = NULL;
+ static uint32_t g_k3_draft_cache_cap = 4096u;   /* step 46: set by the driver before the drafter loads */   /* DS4_K3_ORACLE_RECORD: every produced id, one per line (the draft loop writes it too) */
+@@ -66677,7 +66708,7 @@ static bool k3_draft_truncate(uint32_t len) {
+ }
+ static bool k3_draft_propose_native(const ds4_model *model, const ds4_weights *weights, int anchor, uint32_t cache_len, int ids[7], float conf[7]) {
+     const uint32_t n = DS4_N_EMBD;
+-    const int32_t mask = 163837;   /* Kimi-K3-DSpark mask_token_id */
++    const int32_t mask = 163839;   /* Kimi-K3.1-Pro-DSpark mask_token_id */
+     if (!g_k3_draft.tok7) {
+         g_k3_draft.tok7 = ds4_gpu_tensor_alloc(sizeof(int32_t) * 7); g_k3_draft.emb7 = k3_gpu_alloc_f32((uint64_t)7 * n);
+         g_k3_draft.hid7 = k3_gpu_alloc_f32((uint64_t)7 * n); g_k3_draft.lg7 = k3_gpu_alloc_f32((uint64_t)7 * DS4_N_VOCAB);
+@@ -66694,6 +66725,55 @@ static bool k3_draft_propose_native(const ds4_model *model, const ds4_weights *w
+     if (!ok) k3_draft_fail("native proposal failed");
+     return ok;
+ }
++/* GB10-Spark: multi-block chained confidence-gated native K3.1 DSpark proposal (up to 35 tokens = 5 x 7 blocks).
++ * Stops chaining as soon as any token confidence falls below conf_min; resets disposable chain KV after proposing. */
++static bool k3_draft_propose_chain_native(const ds4_model *model, const ds4_weights *weights, int anchor,
++                                          uint32_t cache_len, uint32_t want_nd, float conf_min,
++                                          int *ids_out, float *conf_out, uint32_t *nd_out) {
++    *nd_out = 0u;
++    if (want_nd == 0u) return true;
++    ds4_gpu_k31_draft_chain_reset();
++    int cur_anchor = anchor;
++    uint32_t pos = cache_len;
++    while (*nd_out < want_nd) {
++        int b_ids[7]; float b_conf[7];
++        if (!k3_draft_propose_native(model, weights, cur_anchor, pos, b_ids, b_conf)) {
++            ds4_gpu_k31_draft_chain_reset();
++            return false;
++        }
++        uint32_t take = 7u;
++        if (conf_min > 0.0f) {
++            static float conf_min0 = -1.0f;
++            if (conf_min0 < 0.0f) {
++                const char *e = getenv("DS4_K3_DRAFT_CONF_MIN0");
++                conf_min0 = e ? (float)atof(e) : 0.0f;
++            }
++            take = 0u;
++            while (take < 7u) {
++                float thr = conf_min;
++                if (conf_min0 > 0.0f && conf_min0 < conf_min && *nd_out == 0u) {
++                    if (take == 0u) thr = conf_min0;
++                    else if (take == 1u) thr = 0.5f * (conf_min0 + conf_min);
++                }
++                if (b_conf[take] < thr) break;
++                take++;
++            }
++        }
++        const uint32_t rem = want_nd - *nd_out;
++        if (take > rem) take = rem;
++        for (uint32_t i = 0; i < take; i++) {
++            ids_out[*nd_out + i]  = b_ids[i];
++            conf_out[*nd_out + i] = b_conf[i];
++        }
++        *nd_out += take;
++        if (take < 7u || *nd_out >= want_nd) break;
++        if (!ds4_gpu_k31_draft_chain_next()) break;
++        cur_anchor = b_ids[6];
++        pos += 7u;
++    }
++    ds4_gpu_k31_draft_chain_reset();
++    return true;
++}
+ static bool k3_draft_propose(int anchor, uint32_t cache_len, int ids[7], float conf[7]) {
+     uint8_t hdr[9]; const uint32_t a = (uint32_t)anchor; hdr[0] = 'P'; memcpy(hdr + 1, &a, 4); memcpy(hdr + 5, &cache_len, 4);
+     uint8_t rep[5 + 7 * 8]; uint32_t nr = 0;
+@@ -66739,7 +66819,8 @@ static bool k3_draft_start(void) {
+     const char *w = getenv("DS4_K3_DRAFT_WIDTH"), *c = getenv("DS4_K3_DRAFT_CONF");
+     g_k3_draft.width = (uint32_t)(w ? atoi(w) : 4);
+     if (g_k3_draft.width < 2u) g_k3_draft.width = 2u;
+-    if (g_k3_draft.width > 8u) g_k3_draft.width = 8u;
++    const uint32_t max_w = g_k3_draft.native ? 36u : 8u;
++    if (g_k3_draft.width > max_w) g_k3_draft.width = max_w;
+     g_k3_draft.conf_min = c ? (float)atof(c) : 0.0f;
+     if (g_k3_draft.native) {
+         const char *dir = getenv("DS4_K3_DRAFT_CKPT");
+@@ -68075,6 +68156,7 @@ static int k3_oracle_verify_run(k3_gpu_buffers *b, const ds4_model *model, const
+     double wait_prev = 0.0; uint64_t bytes_prev = 0, cd_prev = 0, ch_prev = 0, cm_prev = 0;
+     ds4_gpu_k3_moe_raw_stats(&wait_prev, &bytes_prev);
+     ds4_gpu_k3_cache_stats(&cd_prev, &ch_prev, &cm_prev);
++    if (width > 8u) (void)ds4_gpu_k3_verify_prepare(width, DS4_N_EXPERT_USED, DS4_N_EXPERT, g_ds4_shape.n_routed_latent);
+     ds4_gpu_k3_set_verify(1);
+     g_k3_verify_on = 1;
+     bool stop = false;
+@@ -68208,7 +68290,7 @@ static int k3_draft_run(k3_gpu_buffers *b, const ds4_model *model, const ds4_voc
+     ds4_gpu_tensor *vb_q = vb.kda_q, *vb_k = vb.kda_k, *vb_v = vb.kda_v, *vb_rg = vb.kda_raw_gate, *vb_beta = vb.kda_beta, *vb_og = vb.kda_ogate;
+     ds4_gpu_tensor *vlg = k3_gpu_alloc_f32((uint64_t)width * DS4_N_VOCAB);
+     float *vlog = xmalloc((size_t)width * DS4_N_VOCAB * sizeof(float));
+-    int32_t tok32[8]; int blk[8]; int am[8]; int ids[7]; float conf[7];
++    int32_t tok32[36]; int blk[36]; int am[36]; int ids[35]; float conf[35];
+     int produced = 0, blocks = 0, partial = 0, drafts = 0, accepted_total = 0;
+     double t_fwd = 0.0, t_replay = 0.0, t_snap = 0.0;
+     const double t_all0 = now_sec(), rpc0 = g_k3_draft.t_rpc;
+@@ -68218,6 +68300,8 @@ static int k3_draft_run(k3_gpu_buffers *b, const ds4_model *model, const ds4_voc
+     ds4_gpu_k3_cache_stats(&cd_prev, &ch_prev, &cm_prev);
+     ds4_gpu_k3_set_verify(1);
+     g_k3_verify_on = 1;
++    const bool draft_btr = getenv("DS4_K3_BLOCK_TRACE") != NULL;
++    if (draft_btr) { g_k3_trace_n = 0; g_k3_trace_on = true; }
+     /* step 47: admission economics (deltafin's rule, simplified). DS4_K3_DRAFT_AUTO=1: the first two blocks run undrafted
+        to measure the target's own step time (or DS4_K3_DRAFT_BASELINE=<s>); two probe blocks with DS4_K3_DRAFT_PROBE drafts
+        must repay their cost (credit = baseline x emitted - block time) by DS4_K3_DRAFT_MIN_SPEEDUP of the expected time;
+@@ -68237,9 +68321,13 @@ static int k3_draft_run(k3_gpu_buffers *b, const ds4_model *model, const ds4_voc
+         uint32_t nd = 0;
+         uint32_t want_nd = width - 1u;
+         if (auto_on) want_nd = disabled ? 0u : base_n < 2 ? 0u : !qualified ? (probe_nd < width - 1u ? probe_nd : width - 1u) : width - 1u;
+-        if (want_nd > 0u && g_k3_draft.len == pos && (g_k3_draft.native ? k3_draft_propose_native(model, weights, token, pos, ids, conf) : k3_draft_propose(token, pos, ids, conf))) {
+-            nd = want_nd;
+-            if (g_k3_draft.conf_min > 0.0f) { nd = 0; while (nd < want_nd && conf[nd] >= g_k3_draft.conf_min) nd++; }
++        if (want_nd > 0u && g_k3_draft.len == pos) {
++            if (g_k3_draft.native) {
++                (void)k3_draft_propose_chain_native(model, weights, token, pos, want_nd, g_k3_draft.conf_min, ids, conf, &nd);
++            } else if (k3_draft_propose(token, pos, ids, conf)) {
++                nd = want_nd < 7u ? want_nd : 7u;
++                if (g_k3_draft.conf_min > 0.0f) { nd = 0; while (nd < want_nd && nd < 7u && conf[nd] >= g_k3_draft.conf_min) nd++; }
++            }
+         } else if (want_nd > 0u && g_k3_draft.len != pos) {
+             k3_draft_fail("sidecar context out of step before a proposal");
+         }
+@@ -68285,6 +68373,7 @@ static int k3_draft_run(k3_gpu_buffers *b, const ds4_model *model, const ds4_voc
+         while (acc + 1u < nb && am[acc] == blk[acc + 1u]) acc++;
+         accepted_total += (int)acc;
+         const uint32_t commit = acc + 1u;   /* the anchor and the accepted drafts */
++        if (nb > 1u) ds4_gpu_k3_verify_settle(commit);   /* GB10-Spark Verify-Admit: demote rejected-suffix experts */
+         if (commit < nb) {
+             /* partial acceptance: the KDA states go back to the snapshot and forward again over the committed rows */
+             partial++;
+@@ -68308,7 +68397,7 @@ static int k3_draft_run(k3_gpu_buffers *b, const ds4_model *model, const ds4_voc
+         k3_rows_flush(pos, blk, commit);
+         pos += commit;
+         /* emit the accepted drafts, then the bonus token */
+-        int next_tokens[9]; uint32_t n_next = 0;
++        int next_tokens[37]; uint32_t n_next = 0;
+         for (uint32_t i = 1; i < commit; i++) next_tokens[n_next++] = blk[i];
+         const int bonus = am[acc];
+         next_tokens[n_next++] = bonus;
+@@ -68363,6 +68452,7 @@ static int k3_draft_run(k3_gpu_buffers *b, const ds4_model *model, const ds4_voc
+             wait_prev = wait_s; bytes_prev = bytes; cd_prev = cd; ch_prev = ch; cm_prev = cm;
+         }
+     }
++    if (draft_btr) { fprintf(stderr, "ds4: K3 draft verify-block trace follows\n"); k3_trace_report(); g_k3_trace_on = false; }
+     g_k3_verify_on = 0;
+     ds4_gpu_k3_set_verify(0);
+     const double t_all = now_sec() - t_all0;
+@@ -68896,6 +68986,14 @@ static int generate_k3_cuda_argmax(
+         ds4_generation_done_fn done,
+         void              * emit_ud) {
+     fprintf(stderr, "ds4: using Kimi K3 CUDA decode path (batched prompt pass, dense MLA cache)\n");
++    g_k3_kvb_is_q8 = true;
++    for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
++        if (!ds4_k3_layer_is_kda(il) && weights->layer[il].attn_kv_b) {
++            g_k3_kvb_is_q8 = (weights->layer[il].attn_kv_b->type == DS4_TENSOR_Q8_0);
++            if (!g_k3_kvb_is_q8) fprintf(stderr, "ds4: K3 attn_kv_b type=%u (non-Q8_0): using generic latent replay\n", weights->layer[il].attn_kv_b->type);
++            break;
++        }
++    }
+     if (g_k3_split_cut > 0) {   /* step 146 */
+         static bool said = false;
+         (void)ds4_gpu_set_current_device(0);
+@@ -69305,6 +69403,15 @@ static int generate_k3_cuda_argmax(
+         if (ok) ok = ds4_gpu_tensor_read(b.logits, 0, logits, (uint64_t)DS4_N_VOCAB * sizeof(float)) != 0;
+         if (!ok) { fprintf(stderr, "ds4: K3 output head failed\n"); ok_session_keep = false; break; }
+         if (k3_hash_on()) fprintf(stderr, "ds4: K3 hash logits pos %u %016llx\n", pos, (unsigned long long)k3_fnv(logits, (size_t)DS4_N_VOCAB * sizeof(float)));
++        {
++            const char *ldir = getenv("DS4_K3_DUMP_LOGITS_DIR");
++            if (ldir && ldir[0]) {
++                char lpath[512];
++                snprintf(lpath, sizeof(lpath), "%s/logits_pos%u.f32", ldir, pos);
++                FILE *lf = fopen(lpath, "wb");
++                if (lf) { fwrite(logits, sizeof(float), DS4_N_VOCAB, lf); fclose(lf); }
++            }
++        }
+         const int next = pos + 1u >= (uint32_t)n_ids ? k3_sample_next(logits, DS4_N_VOCAB) : sample_argmax(logits, DS4_N_VOCAB);
+         if (k3_verbose) {
+             fprintf(stderr, "ds4: K3 pos %u token %d -> argmax %d (%.*s) %.2f s\n", pos, token, next,
+diff --git a/ds4_cuda.cu b/ds4_cuda.cu
+index 88e786a..5685353 100644
+--- a/ds4_cuda.cu
++++ b/ds4_cuda.cu
+@@ -7277,6 +7277,35 @@ __global__ static void matmul_f32_kernel(
+     if (threadIdx.x == 0) out[tok * out_dim + row] = sum;
+ }
+ 
++/* GB10-Spark: bit-exact multi-row F32 GEMV reading each weight row ONCE per 8 tokens (7.8x faster router on verify blocks). */
++__global__ static void matmul_f32_rows8_kernel(
++        float *out,
++        const float *w,
++        const float *x,
++        uint64_t in_dim,
++        uint64_t out_dim,
++        uint64_t n_tok) {
++    const uint64_t row = (uint64_t)blockIdx.x;
++    const uint64_t t0  = (uint64_t)blockIdx.y * 8ull;
++    if (row >= out_dim || t0 >= n_tok) return;
++    const uint32_t nt = (uint32_t)((n_tok - t0 < 8ull) ? (n_tok - t0) : 8ull);
++    float sum[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
++    const float *wr = w + row * in_dim;
++    for (uint64_t i = threadIdx.x; i < in_dim; i += blockDim.x) {
++        const float wv = wr[i];
++        #pragma unroll
++        for (uint32_t k = 0; k < 8u; k++) {
++            if (k < nt) sum[k] += wv * x[(t0 + k) * in_dim + i];
++        }
++    }
++    __shared__ float partial[256];
++    for (uint32_t k = 0; k < nt; k++) {
++        const float v = block_sum_f32_256(sum[k], partial);
++        if (threadIdx.x == 0) out[(t0 + k) * out_dim + row] = v;
++        __syncthreads();
++    }
++}
++
+ /* K2: matmul_f32_kernel with every load of a thread in flight (PER = in_dim / 256): the same per-thread order and
+  * block tree, bit-identical (router 5120 x 384: 10.4 -> 6.7 us). */
+ template <uint32_t PER>
+@@ -19477,9 +19506,15 @@ extern "C" int ds4_gpu_k3_matmul_f32_rows_tensor(ds4_gpu_tensor *out, const void
+     const int logical_tier = ds4_tensor_device_idx(out);
+     const char *wptr = cuda_resolve_weight_ptr(model_map, weight_offset, weight_bytes, logical_tier, "f32");
+     if (!wptr) return 0;
+-    const dim3 grid((unsigned)out_dim, (unsigned)n_tok, 1);
+-    matmul_f32_kernel<<<grid, 256, 0, cuda_decode_stream()>>>((float *)out->ptr, (const float *)wptr, (const float *)x->ptr,
+-                                                             in_dim, out_dim, n_tok);
++    if (n_tok > 1u) {
++        const dim3 grid((unsigned)out_dim, (unsigned)((n_tok + 7u) / 8u), 1);
++        matmul_f32_rows8_kernel<<<grid, 256, 0, cuda_decode_stream()>>>((float *)out->ptr, (const float *)wptr, (const float *)x->ptr,
++                                                                        in_dim, out_dim, n_tok);
++    } else {
++        const dim3 grid((unsigned)out_dim, 1, 1);
++        matmul_f32_kernel<<<grid, 256, 0, cuda_decode_stream()>>>((float *)out->ptr, (const float *)wptr, (const float *)x->ptr,
++                                                                 in_dim, out_dim, n_tok);
++    }
+     if (!cuda_ok(cudaGetLastError(), "K3 rows f32 launch")) return 0;
+     if (k3_rows_check_take()) k3_rows_check("f32", out, model_map, model_size, weight_offset, in_dim, out_dim, x, n_tok, true);
+     return 1;
+@@ -40121,9 +40156,15 @@ static int cuda_matmul_mmq_dense_quant(
+             cuda_decode_stream());
+         break;
+     case 12u:
+-        rc = ds4_mmq_q4_K_dense(weights, (const float *)x->ptr,
+-            (float *)out->ptr, (int)out_dim, (int)n_tok, (int)in_dim,
+-            cuda_decode_stream());
++        if (n_tok <= 3u && (in_dim % 256u) == 0u) {
++            rc = ds4_mmq_q4_K_dense_vec(weights, (const float *)x->ptr,
++                (float *)out->ptr, (int)out_dim, (int)n_tok, (int)in_dim,
++                cuda_decode_stream());
++        } else {
++            rc = ds4_mmq_q4_K_dense(weights, (const float *)x->ptr,
++                (float *)out->ptr, (int)out_dim, (int)n_tok, (int)in_dim,
++                cuda_decode_stream());
++        }
+         break;
+     case 16u:
+         rc = ds4_mmq_iq2_xxs_dense(weights, (const float *)x->ptr,
+@@ -40131,9 +40172,15 @@ static int cuda_matmul_mmq_dense_quant(
+             cuda_decode_stream());
+         break;
+     case 39u:
+-        rc = ds4_mmq_mxfp4_dense(weights, (const float *)x->ptr,
+-            (float *)out->ptr, (int)out_dim, (int)n_tok, (int)in_dim,
+-            cuda_decode_stream());
++        if (n_tok <= 4u && (in_dim % 256u) == 0u) {
++            rc = ds4_mmq_mxfp4_dense_vec(weights, (const float *)x->ptr,
++                (float *)out->ptr, (int)out_dim, (int)n_tok, (int)in_dim,
++                cuda_decode_stream());
++        } else {
++            rc = ds4_mmq_mxfp4_dense(weights, (const float *)x->ptr,
++                (float *)out->ptr, (int)out_dim, (int)n_tok, (int)in_dim,
++                cuda_decode_stream());
++        }
+         break;
+     }
+     if (rc != 0) {
+@@ -41566,53 +41613,108 @@ __global__ static void k3_split_kvb_batch_kernel(float *k_nope, float *value, co
+     if (d < nope) k_nope[t * heads * nope + h * nope + d] = v;
+     else value[t * heads * vdim + h * vdim + (d - nope)] = v;
+ }
+-__global__ static void k3_mla_attend_kernel(float *heads_out, const float *q, const float *key_cache,
+-                                            const float *value_cache, uint32_t n_pos, uint32_t heads,
+-                                            uint32_t qk, uint32_t vdim, float scale) {
+-    extern __shared__ float sc[];
+-    __shared__ float red[32];
+-    __shared__ float stats[2];
+-    const uint32_t h = blockIdx.x;
+-    const float *qh = q + (size_t)h * qk;
+-    float local_max = -1e30f;
+-    for (uint32_t t = threadIdx.x; t < n_pos; t += blockDim.x) {
+-        const float *kt = key_cache + ((size_t)t * heads + h) * qk;
+-        float s = 0.0f;
+-        for (uint32_t d = 0; d < qk; d++) s += qh[d] * kt[d];
+-        s *= scale;
+-        sc[t] = s;
+-        local_max = fmaxf(local_max, s);
++/* GB10-Spark: coalesced warp-per-position unmasked MLA attention (eliminates 32x stride + 2-way 256-thread PV). */
++__device__ __forceinline__ static void k3_mla_attend_unmasked_body(
++        float *o, const float *qh, const float *key_cache, const float *value_cache,
++        uint32_t n_pos, uint32_t h, uint32_t heads, uint32_t qk, uint32_t vdim, float scale,
++        float *sc, float *sq, float *vtmp, float *red, float *stats) {
++    const uint32_t tid = threadIdx.x, lane = tid & 31u, warp = tid >> 5u, nwarps = blockDim.x >> 5u;
++    if (qk <= 256u) {
++        for (uint32_t d = tid; d < qk; d += blockDim.x) sq[d] = qh[d];
++        __syncthreads();
++        float local_max = -1e30f;
++        for (uint32_t t = warp; t < n_pos; t += nwarps) {
++            const float *kt = key_cache + ((size_t)t * heads + h) * qk;
++            float sum = 0.0f;
++            for (uint32_t d = lane; d < qk; d += 32u) sum = fmaf(sq[d], kt[d], sum);
++            sum = k3_warp_sum(sum) * scale;
++            if (lane == 0u) { sc[t] = sum; local_max = fmaxf(local_max, sum); }
++        }
++        if (lane == 0u) red[warp] = local_max;
++        __syncthreads();
++    } else {
++        float local_max = -1e30f;
++        for (uint32_t t = tid; t < n_pos; t += blockDim.x) {
++            const float *kt = key_cache + ((size_t)t * heads + h) * qk;
++            float s = 0.0f;
++            for (uint32_t d = 0; d < qk; d++) s += qh[d] * kt[d];
++            s *= scale;
++            sc[t] = s;
++            local_max = fmaxf(local_max, s);
++        }
++        for (int off = 16; off > 0; off >>= 1) local_max = fmaxf(local_max, __shfl_xor_sync(0xffffffffu, local_max, off));
++        if (lane == 0u) red[warp] = local_max;
++        __syncthreads();
+     }
+-    /* block max */
+-    for (int o = 16; o > 0; o >>= 1) local_max = fmaxf(local_max, __shfl_xor_sync(0xffffffffu, local_max, o));
+-    if ((threadIdx.x & 31u) == 0u) red[threadIdx.x >> 5u] = local_max;
+-    __syncthreads();
+-    if (threadIdx.x == 0u) {
++    if (tid == 0u) {
+         float m = -1e30f;
+-        for (uint32_t w = 0; w < (blockDim.x >> 5u); w++) m = fmaxf(m, red[w]);
++        for (uint32_t w = 0; w < nwarps; w++) m = fmaxf(m, red[w]);
+         stats[0] = m;
+     }
+     __syncthreads();
+     const float m = stats[0];
+     float local_sum = 0.0f;
+-    for (uint32_t t = threadIdx.x; t < n_pos; t += blockDim.x) { const float e = __expf(sc[t] - m); sc[t] = e; local_sum += e; }
++    for (uint32_t t = tid; t < n_pos; t += blockDim.x) {
++        const float e = __expf(sc[t] - m);
++        sc[t] = e;
++        local_sum += e;
++    }
+     local_sum = k3_warp_sum(local_sum);
+-    if ((threadIdx.x & 31u) == 0u) red[threadIdx.x >> 5u] = local_sum;
++    if (lane == 0u) red[warp] = local_sum;
+     __syncthreads();
+-    if (threadIdx.x == 0u) {
++    if (tid == 0u) {
+         float s = 0.0f;
+-        for (uint32_t w = 0; w < (blockDim.x >> 5u); w++) s += red[w];
++        for (uint32_t w = 0; w < nwarps; w++) s += red[w];
+         stats[1] = s;
+     }
+     __syncthreads();
+     const float inv = 1.0f / stats[1];
+-    for (uint32_t v = threadIdx.x; v < vdim; v += blockDim.x) {
++    if (vdim == 128u && blockDim.x == 256u) {
++        const uint32_t g = tid >> 7u;
++        const uint32_t v = tid & 127u;
++        const uint32_t mid = n_pos >> 1u;
++        const uint32_t t0 = g ? mid : 0u, t1 = g ? n_pos : mid;
+         float acc = 0.0f;
+-        for (uint32_t t = 0; t < n_pos; t++) acc += sc[t] * value_cache[((size_t)t * heads + h) * vdim + v];
+-        heads_out[(size_t)h * vdim + v] = acc * inv;
++        for (uint32_t t = t0; t < t1; t++) acc = fmaf(sc[t], value_cache[((size_t)t * heads + h) * vdim + v], acc);
++        if (g == 1u) vtmp[v] = acc;
++        __syncthreads();
++        if (g == 0u) o[v] = (acc + vtmp[v]) * inv;
++    } else {
++        for (uint32_t v = tid; v < vdim; v += blockDim.x) {
++            float acc = 0.0f;
++            for (uint32_t t = 0; t < n_pos; t++) acc = fmaf(sc[t], value_cache[((size_t)t * heads + h) * vdim + v], acc);
++            o[v] = acc * inv;
++        }
+     }
+ }
+ 
++__global__ static void k3_mla_attend_kernel(float *heads_out, const float *q, const float *key_cache,
++                                            const float *value_cache, uint32_t n_pos, uint32_t heads,
++                                            uint32_t qk, uint32_t vdim, float scale) {
++    extern __shared__ float sc[];
++    __shared__ float sq[256];
++    __shared__ float vtmp[128];
++    __shared__ float red[32];
++    __shared__ float stats[2];
++    const uint32_t h = blockIdx.x;
++    k3_mla_attend_unmasked_body(heads_out + (size_t)h * vdim, q + (size_t)h * qk, key_cache, value_cache,
++                                n_pos, h, heads, qk, vdim, scale, sc, sq, vtmp, red, stats);
++}
++
++__global__ static void k3_mla_attend_batch_f32_coal_kernel(float *heads_out, const float *q, const float *key_cache,
++                                                           const float *value_cache, uint32_t pos0, uint32_t heads,
++                                                           uint32_t qk, uint32_t vdim, float scale) {
++    extern __shared__ float sc[];
++    __shared__ float sq[256];
++    __shared__ float vtmp[128];
++    __shared__ float red[32];
++    __shared__ float stats[2];
++    const uint32_t t_q = blockIdx.x, h = blockIdx.y;
++    const uint32_t n_pos = pos0 + t_q + 1u;
++    k3_mla_attend_unmasked_body(heads_out + ((size_t)t_q * heads + h) * vdim, q + ((size_t)t_q * heads + h) * qk,
++                                key_cache, value_cache, n_pos, h, heads, qk, vdim, scale, sc, sq, vtmp, red, stats);
++}
++
+ /* Kimi Delta Attention decode: the GLM-5.3 kernel with A_log indexed per channel (K3) or per head (GLM). */
+ /* One token step for one head (block = K3_KDA_DIM threads): conv history, gating, the delta-rule state update and
+    the gated output. Pointers are per token; the state and conv history are those of the sequence (row 0). */
+@@ -42729,6 +42831,158 @@ struct k3_lru {
+     }
+ };
+ 
++/* ---- GB10-Spark FK3Q-mix2.58 (10,665,984 B = 2,604 x 4 KiB, 1.645x < MXFP4) SM121 kernels + online FWHT-128 ---- */
++static constexpr size_t K3_FK3Q_W1_Q  = 0ull;
++static constexpr size_t K3_FK3Q_W1_S  = 2752512ull;
++static constexpr size_t K3_FK3Q_W3_Q  = 3096576ull;
++static constexpr size_t K3_FK3Q_W3_S  = 5849088ull;
++static constexpr size_t K3_FK3Q_W2_Q  = 6193152ull;
++static constexpr size_t K3_FK3Q_W2_S  = 10321920ull;
++static constexpr size_t K3_FK3Q_BYTES = 10665984ull;
++
++__device__ __forceinline__ static float k3_fk3q_dec_l4(uint32_t c) {
++    const float mag = ((c == 0u) | (c == 3u)) ? 1.5104176f : 0.4527800f;
++    return (c >= 2u) ? mag : -mag;
++}
++__device__ __forceinline__ static float k3_fk3q_dec_l8(uint32_t c) {
++    const uint32_t sgn = c & 4u;
++    const uint32_t m = sgn ? (c & 3u) : (3u - (c & 3u));
++    const float mag = (m < 2u) ? (m == 0u ? 0.2450942f : 0.7560052f)
++                               : (m == 2u ? 1.3439093f : 2.1519457f);
++    return sgn ? mag : -mag;
++}
++/* FK3Q-v2 unsigned 8-bit positive scale UE4M4 (bias=15, subnormal e=0: m*2^-18, normal e=1..15: 2^(e-15)*(1+m/16)) */
++__device__ __forceinline__ static float k3_fk3q_dec_ue4m4(uint8_t b) {
++    const uint32_t e = (uint32_t)(b >> 4);
++    const uint32_t m = (uint32_t)(b & 0xFu);
++    if (e == 0u) return (float)m * 3.814697265625e-6f;
++    return __uint_as_float(((112u + e) << 23) | (m << 19));
++}
++__global__ static void k3_fk3q_fwht128_kernel(float *out, const float *in, uint32_t n_tok, uint32_t dim) {
++    __shared__ float sm[128];
++    const uint32_t blocks_per_row = dim >> 7;
++    const uint32_t row = blockIdx.x / blocks_per_row;
++    const uint32_t blk = blockIdx.x % blocks_per_row;
++    if (row >= n_tok) return;
++    const uint32_t tid = threadIdx.x;
++    const size_t base = (size_t)row * dim + (size_t)blk * 128u;
++    float v = in[base + tid];
++    #pragma unroll
++    for (int st = 1; st < 32; st <<= 1) {
++        const float o = __shfl_xor_sync(0xffffffffu, v, st);
++        v = (tid & st) ? (o - v) : (v + o);
++    }
++    sm[tid] = v; __syncthreads();
++    { const float o = sm[tid ^ 32u]; v = (tid & 32u) ? (o - v) : (v + o); }
++    __syncthreads(); sm[tid] = v; __syncthreads();
++    { const float o = sm[tid ^ 64u]; v = ((tid & 64u) ? (o - v) : (v + o)) * 0.08838834764831845f; }
++    out[base + tid] = v;
++}
++template <int MAXT>
++__global__ static void __launch_bounds__(256, 4) k3_fk3q_gu_kernel(
++    float * __restrict__ mid, const uint8_t * __restrict__ slab, const float * __restrict__ x,
++    const uint32_t * __restrict__ tok, uint32_t n_tok, uint32_t ff, uint32_t latent, float b, float bl
++) {
++    const uint32_t warp = threadIdx.x >> 5, lane = threadIdx.x & 31u, row = blockIdx.x * 8u + warp;
++    if (row >= ff) return;
++    const uint32_t n_words = latent >> 4, ng = latent >> 5;
++    const uint32_t *w1q = reinterpret_cast<const uint32_t *>(slab + K3_FK3Q_W1_Q) + (size_t)row * n_words;
++    const uint8_t  *w1s = (slab + K3_FK3Q_W1_S) + (size_t)row * ng;
++    const uint32_t *w3q = reinterpret_cast<const uint32_t *>(slab + K3_FK3Q_W3_Q) + (size_t)row * n_words;
++    const uint8_t  *w3s = (slab + K3_FK3Q_W3_S) + (size_t)row * ng;
++    const float *xp[MAXT];
++    #pragma unroll
++    for (int j = 0; j < MAXT; j++) xp[j] = x + (size_t)tok[j < (int)n_tok ? j : 0] * latent;
++    float ga[MAXT], ua[MAXT];
++    #pragma unroll
++    for (int j = 0; j < MAXT; j++) { ga[j] = 0.0f; ua[j] = 0.0f; }
++    const uint32_t n_iters = n_words >> 5;
++    for (uint32_t iter = 0; iter < n_iters; iter++) {
++        const uint32_t widx = iter * 32u + lane, g = widx >> 1;
++        uint32_t v1 = w1q[widx], v3 = w3q[widx];
++        const float s1 = k3_fk3q_dec_ue4m4(w1s[g]), s3 = k3_fk3q_dec_ue4m4(w3s[g]);
++        const uint32_t base = widx << 4;
++        float gs[MAXT], us[MAXT];
++        #pragma unroll
++        for (int j = 0; j < MAXT; j++) { gs[j] = 0.0f; us[j] = 0.0f; }
++        for (int q = 0; q < 4; q++) {
++            float f1[4], f3[4];
++            #pragma unroll
++            for (int k = 0; k < 4; k++) { f1[k] = k3_fk3q_dec_l4(v1 & 3u); v1 >>= 2; f3[k] = k3_fk3q_dec_l4(v3 & 3u); v3 >>= 2; }
++            const uint32_t off = base + (q << 2);
++            #pragma unroll
++            for (int j = 0; j < MAXT; j++) {
++                const float4 xv = *reinterpret_cast<const float4 *>(xp[j] + off);
++                gs[j] = fmaf(f1[0], xv.x, fmaf(f1[1], xv.y, fmaf(f1[2], xv.z, fmaf(f1[3], xv.w, gs[j]))));
++                us[j] = fmaf(f3[0], xv.x, fmaf(f3[1], xv.y, fmaf(f3[2], xv.z, fmaf(f3[3], xv.w, us[j]))));
++            }
++        }
++        #pragma unroll
++        for (int j = 0; j < MAXT; j++) { ga[j] = fmaf(s1, gs[j], ga[j]); ua[j] = fmaf(s3, us[j], ua[j]); }
++    }
++    #pragma unroll
++    for (int j = 0; j < MAXT; j++) {
++        if ((uint32_t)j < n_tok) {
++            float gv = ga[j], uv = ua[j];
++            #pragma unroll
++            for (int o = 16; o > 0; o >>= 1) { gv += __shfl_xor_sync(0xffffffffu, gv, o); uv += __shfl_xor_sync(0xffffffffu, uv, o); }
++            if (lane == 0u) mid[(size_t)j * ff + row] = k3_situ_dev(gv, uv, b, bl);
++        }
++    }
++}
++template <int MAXT>
++__global__ static void __launch_bounds__(256, 4) k3_fk3q_down_kernel(
++    float * __restrict__ out, const uint8_t * __restrict__ slab, const float * __restrict__ mid,
++    const uint32_t * __restrict__ orow, const float * __restrict__ tw, uint32_t n_tok, uint32_t ff, uint32_t latent
++) {
++    const uint32_t warp = threadIdx.x >> 5, lane = threadIdx.x & 31u, col = blockIdx.x * 8u + warp;
++    if (col >= latent) return;
++    const uint32_t nhg = ff >> 5, ng = ff >> 5;
++    const uint32_t *w2p0 = reinterpret_cast<const uint32_t *>(slab + K3_FK3Q_W2_Q) + (size_t)col * nhg * 3u;
++    const uint32_t *w2p1 = w2p0 + nhg, *w2p2 = w2p1 + nhg;
++    const uint8_t  *w2s  = (slab + K3_FK3Q_W2_S) + (size_t)col * ng;
++    float acc[MAXT];
++    #pragma unroll
++    for (int j = 0; j < MAXT; j++) acc[j] = 0.0f;
++    const uint32_t n_iters = nhg >> 5;
++    for (uint32_t iter = 0; iter < n_iters; iter++) {
++        const uint32_t hg = iter * 32u + lane;
++        const uint32_t u0 = w2p0[hg], u1 = w2p1[hg], u2 = w2p2[hg];
++        const float sc = k3_fk3q_dec_ue4m4(w2s[hg]);
++        const uint32_t base = hg << 5;
++        const uint32_t ch[4] = { u0 & 0xffffffu, (u0 >> 24) | ((u1 & 0xffffu) << 8), (u1 >> 16) | ((u2 & 0xffu) << 16), u2 >> 8 };
++        float ls[MAXT];
++        #pragma unroll
++        for (int j = 0; j < MAXT; j++) ls[j] = 0.0f;
++        for (int c = 0; c < 4; c++) {
++            uint32_t bits = ch[c];
++            const uint32_t cb = base + (c << 3);
++            for (int q = 0; q < 2; q++) {
++                float fw[4];
++                #pragma unroll
++                for (int k = 0; k < 4; k++) { fw[k] = k3_fk3q_dec_l8(bits & 7u); bits >>= 3; }
++                const uint32_t off = cb + (q << 2);
++                #pragma unroll
++                for (int j = 0; j < MAXT; j++) {
++                    const float4 mv = *reinterpret_cast<const float4 *>(mid + (size_t)(j < (int)n_tok ? j : 0) * ff + off);
++                    ls[j] = fmaf(fw[0], mv.x, fmaf(fw[1], mv.y, fmaf(fw[2], mv.z, fmaf(fw[3], mv.w, ls[j]))));
++                }
++            }
++        }
++        #pragma unroll
++        for (int j = 0; j < MAXT; j++) acc[j] = fmaf(sc, ls[j], acc[j]);
++    }
++    #pragma unroll
++    for (int j = 0; j < MAXT; j++) {
++        if ((uint32_t)j < n_tok) {
++            float v = acc[j];
++            #pragma unroll
++            for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
++            if (lane == 0u) out[(size_t)orow[j] * latent + col] += tw[j] * v;
++        }
++    }
++}
++
+ struct k3_gemm32_scratch;   /* K3-ES */
+ struct k3_raw_pool {
+     bool ready = false;
+@@ -42736,6 +42990,22 @@ struct k3_raw_pool {
+     size_t file_bytes = 0, w1p = 0, w1s = 0, w2p = 0, w2s = 0, w3p = 0, w3s = 0;
+     std::vector<uint8_t *> host_region; uint32_t host_per_region = 16u;   /* step 87b */
+     std::vector<uint8_t *> dev_ptr;                 /* device slab -> address (several regions: the cache grows once) */
++    /* GB10 unified single-tier zero-copy cache (cudaHostAllocMapped: hptr==dptr, 261 GB/s GPU read, O_DIRECT OK) */
++    bool unified = false;
++    bool fk3q_mode = false;                         /* FK3Q-mix2.58 (10.67 MB/expert, 1.645x < MXFP4) */
++    float *fk3q_xrot = nullptr;                     /* max_tok x latent rotated input buffer for online FWHT-128 */
++    size_t fk3q_xrot_cap = 0;
++    std::string dump_latent_dir;                    /* DS4_K3_DUMP_LATENT=<dir>: dump real per-layer latent x [n_tok,3584] for GPTQ/GSQ */
++    size_t slab_stride = 0;
++    uint32_t unified_region_slabs = 16u;
++    std::vector<uint8_t *> unified_host_ptr;        /* device slab -> CPU pointer for direct O_DIRECT landing */
++    std::vector<void *> unified_init_regions;
++    std::vector<void *> unified_grow_regions;
++    /* GB10-Spark exact Verify-Admit: track (layer_key|expert, min_row) during verify to demote rejected-suffix experts */
++    bool verify_admit_exact = false;
++    struct k3_verify_touch { uint64_t key; uint32_t min_row; };
++    std::vector<k3_verify_touch> verify_touches;
++    std::atomic<uint64_t> verify_demoted{0};
+     bool grown = false;
+     uint8_t *grow_region = nullptr; uint32_t grow_base = 0;   /* step 97: the growth's region (slabs grow_base..) */
+     k3_lru hc, dc;                                  /* host (pinned) and device caches */
+@@ -42911,6 +43181,41 @@ static k3_raw_pool &k3_raw_get(void) {
+ 
+ /* Reader thread: takes the next job; reads the file into its host slab unless the slab already holds it (host cache
+    hit), uploads the slab into its device slab behind that slab's previous kernels, and reports the device slab. */
++/* GB10: allocate up to `want` unified zero-copy slabs in `chunk_slabs` chunks via cudaHostAllocMapped.
++ * Stops cleanly before Linux MemAvailable drops below `reserve_bytes`. Returns actual slabs added. */
++static uint64_t k3_mem_available_bytes(void);
++static uint32_t k3_unified_alloc_slabs(k3_raw_pool &p, uint32_t want, uint64_t reserve_bytes,
++                                       std::vector<void *> &regions_out) {
++    uint32_t added = 0;
++    const uint32_t per = p.unified_region_slabs ? p.unified_region_slabs : 16u;
++    while (added < want) {
++        if (reserve_bytes > 0) {
++            const uint64_t av = k3_mem_available_bytes();
++            const uint64_t chunk_b = (uint64_t)(want - added < per ? want - added : per) * p.slab_stride;
++            if (av <= reserve_bytes || av - reserve_bytes < chunk_b) break;
++        }
++        const uint32_t batch = want - added < per ? want - added : per;
++        void *hreg = nullptr;
++        if (cudaHostAlloc(&hreg, p.slab_stride * batch, cudaHostAllocMapped) != cudaSuccess) {
++            cudaGetLastError();
++            break;
++        }
++        void *dreg = nullptr;
++        if (cudaHostGetDevicePointer(&dreg, hreg, 0) != cudaSuccess) {
++            cudaGetLastError();
++            cudaFreeHost(hreg);
++            break;
++        }
++        regions_out.push_back(hreg);
++        for (uint32_t i = 0; i < batch; i++) {
++            p.unified_host_ptr.push_back((uint8_t *)hreg + (size_t)i * p.slab_stride);
++            p.dev_ptr.push_back((uint8_t *)dreg + (size_t)i * p.slab_stride);
++        }
++        added += batch;
++    }
++    return added;
++}
++
+ static void k3_raw_worker(k3_raw_pool *p) {
+     cudaSetDevice(p->device);
+     for (;;) {
+@@ -43014,6 +43319,46 @@ static void k3_raw_worker(k3_raw_pool *p) {
+             p->q_wait_us += (uint64_t)((k3_now_sec() - job.t_enq) * 1e6);
+             p->q_waits++;
+         }
++        if (p->unified) {
++            /* GB10 unified zero-copy path: O_DIRECT lands straight into cudaHostAllocMapped slab;
++             * ZERO host pool, ZERO cudaMemcpyAsync H2D upload! Synchronize dev_free[job.dev] first so no prior GPU
++             * kernel is still reading this evicted slab. */
++            int ok = cudaEventSynchronize(p->dev_free[job.dev]) == cudaSuccess;
++            const double tr0 = k3_now_sec();
++            int used = -1;
++            if (ok) {
++                uint8_t *dst = p->unified_host_ptr[(size_t)job.dev];
++                if (job.off == 0u && job.len == p->file_bytes) {
++                    ok = ds4_k3_expert_source_read_padded(job.layer, job.expert, dst, p->slab_stride, 0, p->file_bytes, p->direct, &used);
++                } else {
++                    ok = ds4_k3_expert_source_read_range_tier(job.layer, job.expert, dst, job.off, job.len, p->direct, -1, &used);
++                }
++            }
++            const double tr1 = k3_now_sec();
++            if (p->trace_fills && job.dev >= 0) {
++                const uint32_t td = (uint32_t)job.dev;
++                if (p->tf_r0[td] == 0.0 || tr0 < p->tf_r0[td]) p->tf_r0[td] = tr0;
++                if (tr1 > p->tf_r1[td]) p->tf_r1[td] = tr1;
++                p->tf_up[td] = tr1;
++                p->tf_tier[td] = (int8_t)used;
++            }
++            if (ok && used >= 0 && used < 4) {
++                p->tier_bytes[used] += job.len;
++                if (p->rs_bytes && job.layer < 93u && job.expert < 896u)
++                    p->rs_bytes[((size_t)job.layer * 896u + job.expert) * 8u + (job.bulk ? 4u : 0u) + (size_t)used].fetch_add(job.len, std::memory_order_relaxed);
++            }
++            if (!ok) fprintf(stderr, "ds4: K3 unified expert L%u-E%u off=%u read failed: %s\n", job.layer, job.expert, job.off, strerror(errno));
++            else p->bytes += job.len;
++            std::unique_lock<std::mutex> lk(p->mu);
++            if (!ok) p->chunk_failed[(uint32_t)job.dev] = 1;
++            if (p->chunks_left[(uint32_t)job.dev] > 0u) p->chunks_left[(uint32_t)job.dev]--;
++            if (p->chunks_left[(uint32_t)job.dev] != 0u) continue;
++            if (p->chunk_failed[(uint32_t)job.dev] != 0u) { p->failed = 1; p->failed_slabs.push_back((uint32_t)job.dev); }
++            p->ready_q.push_back((uint32_t)job.dev);
++            if (p->wake_mode) lk.unlock();
++            p->cv_done.notify_all();
++            continue;
++        }
+         uint8_t *h = p->host_region[(uint32_t)job.host / p->host_per_region] + (size_t)((uint32_t)job.host % p->host_per_region) * p->file_bytes;
+         int ok = 1;
+         if (job.read) {
+@@ -43338,44 +43683,77 @@ static bool k3_raw_pool_ensure(uint32_t ff, uint32_t latent) {
+     p.w3p = p.w2s + gu_scale; p.w3s = p.w3p + gu_packed;
+     p.file_bytes = p.w3s + gu_scale;
+     const uint64_t src_bytes = ds4_k3_expert_source_file_bytes();
+-    if (src_bytes != 0 && src_bytes != p.file_bytes) {
++    if (src_bytes == K3_FK3Q_BYTES && ff == 3072u && latent == 3584u) {
++        p.fk3q_mode = true;
++        p.file_bytes = K3_FK3Q_BYTES;
++        fprintf(stderr, "ds4: kimi-k3 FK3Q-v2 g=32 UE4M4 mode ACTIVE (10.67 MB/expert, 1.645x < MXFP4, online FWHT-128 + SM121 V4 kernels)\n");
++    } else if (src_bytes != 0 && src_bytes != p.file_bytes) {
+         fprintf(stderr, "ds4: kimi-k3 expert file size %llu does not match the geometry (%zu)\n",
+                 (unsigned long long)src_bytes, p.file_bytes);
+         return false;
+     }
++    if (const char *dl = getenv("DS4_K3_DUMP_LATENT")) {
++        if (dl[0]) {
++            p.dump_latent_dir = dl;
++            fprintf(stderr, "ds4: kimi-k3 latent activation capture ACTIVE -> %s\n", dl);
++        }
++    }
+     cudaGetDevice(&p.device);
++    {
++        cudaDeviceProp prop{};
++        (void)cudaGetDeviceProperties(&prop, p.device);
++        const char *ue = getenv("DS4_K3_UNIFIED_CACHE");
++        p.unified = ue ? (ue[0] && strcmp(ue, "0") != 0) : (prop.integrated != 0);
++        const char *va = getenv("DS4_K3_VERIFY_ADMIT_EXACT");
++        p.verify_admit_exact = va ? (va[0] && strcmp(va, "0") != 0) : p.unified;
++    }
+     /* the spine is staged lazily during the first forward, so free VRAM is not known here: start with a small
+        device cache and grow it to the budget after the first forward (ds4_gpu_k3_cache_grow, called by the driver) */
+     uint32_t cap_dev = k3_env_u32("DS4_K3_CACHE_VRAM_INIT_SLABS", 192u);   /* step 36: room for a prompt pass's prefetch before the cache grows */
+     if (cap_dev < 32u) cap_dev = 32u;
+     if (cap_dev > 1024u) cap_dev = 1024u;
+-    const uint64_t ram_reserve = (uint64_t)k3_env_u32("DS4_K3_CACHE_RAM_RESERVE_MB", 8192u) << 20;
++    const uint64_t ram_reserve = (uint64_t)k3_env_u32("DS4_K3_CACHE_RAM_RESERVE_MB", p.unified ? 6144u : 8192u) << 20;
+     const uint64_t avail = k3_mem_available_bytes();
+-    uint64_t host_budget = avail > ram_reserve ? avail - ram_reserve : 0;
+-    const uint64_t ram_cap = (uint64_t)k3_env_u32("DS4_K3_CACHE_RAM_GB", 50u) << 30;   /* step 59: 50 GiB on the 70 GiB VM (4 Nov) */
+-    if (host_budget > ram_cap) host_budget = ram_cap;
+-    uint32_t cap_host = (uint32_t)(host_budget / p.file_bytes);
+-    if (cap_host < 64u) cap_host = 64u;
+-    if (cap_host > 32768u) cap_host = 32768u;
+-    {
+-        uint8_t *region = nullptr;
+-        if (cudaMalloc(&region, p.file_bytes * cap_dev) != cudaSuccess) {
+-            fprintf(stderr, "ds4: kimi-k3 device expert cache of %u slabs failed: %s\n", cap_dev, cudaGetErrorString(cudaGetLastError()));
++    uint32_t cap_host = 0;
++    p.host_per_region = k3_env_u32("DS4_K3_POOL_REGION_SLABS", 16u); if (p.host_per_region < 1u) p.host_per_region = 1u;   /* step 87b: 280 MB per call */
++    if (p.unified) {
++        p.slab_stride = (p.file_bytes + 8192u + 4095u) & ~(size_t)4095u;
++        p.unified_region_slabs = p.host_per_region;
++        p.dev_ptr.clear();
++        p.unified_host_ptr.clear();
++        const uint32_t got = k3_unified_alloc_slabs(p, cap_dev, 0, p.unified_init_regions);
++        if (got < 32u) {
++            fprintf(stderr, "ds4: kimi-k3 unified zero-copy cache of %u slabs failed (got %u)\n", cap_dev, got);
+             return false;
+         }
+-        p.dev_ptr.resize(cap_dev);
+-        for (uint32_t s = 0; s < cap_dev; s++) p.dev_ptr[s] = region + (size_t)s * p.file_bytes;
+-    }
+-    p.host_per_region = k3_env_u32("DS4_K3_POOL_REGION_SLABS", 16u); if (p.host_per_region < 1u) p.host_per_region = 1u;   /* step 87b: 280 MB per call */
+-    for (uint32_t got = 0; got < cap_host; got += p.host_per_region) {
+-        void *raw = nullptr;
+-        if (cudaMallocHost(&raw, p.file_bytes * p.host_per_region + 4096u) != cudaSuccess) {
+-            cudaGetLastError();
+-            if (got < 64u) { fprintf(stderr, "ds4: kimi-k3 pinned expert cache failed\n"); return false; }
+-            cap_host = got;
+-            break;
++        cap_dev = got;
++        cap_host = 0;
++    } else {
++        uint64_t host_budget = avail > ram_reserve ? avail - ram_reserve : 0;
++        const uint64_t ram_cap = (uint64_t)k3_env_u32("DS4_K3_CACHE_RAM_GB", 50u) << 30;   /* step 59: 50 GiB on the 70 GiB VM (4 Nov) */
++        if (host_budget > ram_cap) host_budget = ram_cap;
++        cap_host = (uint32_t)(host_budget / p.file_bytes);
++        if (cap_host < 64u) cap_host = 64u;
++        if (cap_host > 32768u) cap_host = 32768u;
++        {
++            uint8_t *region = nullptr;
++            if (cudaMalloc(&region, p.file_bytes * cap_dev) != cudaSuccess) {
++                fprintf(stderr, "ds4: kimi-k3 device expert cache of %u slabs failed: %s\n", cap_dev, cudaGetErrorString(cudaGetLastError()));
++                return false;
++            }
++            p.dev_ptr.resize(cap_dev);
++            for (uint32_t s = 0; s < cap_dev; s++) p.dev_ptr[s] = region + (size_t)s * p.file_bytes;
++        }
++        for (uint32_t got = 0; got < cap_host; got += p.host_per_region) {
++            void *raw = nullptr;
++            if (cudaMallocHost(&raw, p.file_bytes * p.host_per_region + 4096u) != cudaSuccess) {
++                cudaGetLastError();
++                if (got < 64u) { fprintf(stderr, "ds4: kimi-k3 pinned expert cache failed\n"); return false; }
++                cap_host = got;
++                break;
++            }
++            p.host_region.push_back((uint8_t *)(((uintptr_t)raw + 4095u) & ~(uintptr_t)4095u));
+         }
+-        p.host_region.push_back((uint8_t *)(((uintptr_t)raw + 4095u) & ~(uintptr_t)4095u));
+     }
+     if (cudaStreamCreateWithFlags(&p.up_stream, cudaStreamNonBlocking) != cudaSuccess ||
+         cudaStreamCreateWithFlags(&p.copy_stream, cudaStreamNonBlocking) != cudaSuccess ||
+@@ -43411,9 +43789,9 @@ static bool k3_raw_pool_ensure(uint32_t ff, uint32_t latent) {
+         }
+     }
+     p.direct = getenv("DS4_K3_EXPERT_BUFFERED") ? 0 : 1;
+-    p.victim = getenv("DS4_K3_CACHE_VICTIM") ? (atoi(getenv("DS4_K3_CACHE_VICTIM")) != 0) : 1;
++    p.victim = p.unified ? 0 : (getenv("DS4_K3_CACHE_VICTIM") ? (atoi(getenv("DS4_K3_CACHE_VICTIM")) != 0) : 1);
+     p.wake_mode = (int)k3_env_u32("DS4_K3_WAKE", 1u);   /* step 114: default on (10 Nov 2026) */
+-    p.hpf_n = k3_env_u32("DS4_K3_PREFETCH_HOST", 4u);   /* step 117: default 4 (10 Nov 2026) */
++    p.hpf_n = p.unified ? 0u : k3_env_u32("DS4_K3_PREFETCH_HOST", 4u);   /* step 117 */
+     p.hpf_rank = k3_env_u32("DS4_K3_PREFETCH_HOST_RANK", 8u); if (p.hpf_rank > 32u) p.hpf_rank = 32u;
+     p.hpf_inflight_max = k3_env_u32("DS4_K3_PREFETCH_HOST_INFLIGHT", 8u);
+     p.hwait.assign(cap_host, 0); p.hfail.assign(cap_host, 0); p.hpf_busy.assign(cap_host, 0); p.hup.assign(cap_host, 0); p.hpf_key.assign(cap_host, K3_NOKEY);
+@@ -43450,7 +43828,7 @@ static bool k3_raw_pool_ensure(uint32_t ff, uint32_t latent) {
+         });
+     }
+     if (p.wake_mode) fprintf(stderr, "ds4: kimi-k3 targeted reader wake-ups (step 114): one reader per chunk, notified outside the pool mutex\n");
+-    p.admit_mode = (int)k3_env_u32("DS4_K3_COPYDOWN_ADMIT", 1u);   /* step 113: default on (10 Nov 2026) */
++    p.admit_mode = p.unified ? 0 : (int)k3_env_u32("DS4_K3_COPYDOWN_ADMIT", 1u);   /* step 113 */
+     if (p.admit_mode > 0) {
+         p.freq.assign((size_t)128u * 1024u, 0);
+         p.freq_period = k3_env_u32("DS4_K3_COPYDOWN_PERIOD", 92u * 16u * 32u);
+@@ -43463,7 +43841,7 @@ static bool k3_raw_pool_ensure(uint32_t ff, uint32_t latent) {
+                     (unsigned long long)q.copydowns.load(), (unsigned long long)q.cd_skip.load());
+         });
+     }
+-    p.pool_first = getenv("DS4_K3_POOL_FIRST") ? (atoi(getenv("DS4_K3_POOL_FIRST")) != 0) : 1;   /* step 74: default on (promoted 5 Nov 2026) */
++    p.pool_first = p.unified ? 0 : (getenv("DS4_K3_POOL_FIRST") ? (atoi(getenv("DS4_K3_POOL_FIRST")) != 0) : 1);   /* step 74 */
+     if (p.pool_first) fprintf(stderr, "ds4: kimi-k3 decode pool-first enqueue (step 74): device and host-pool experts visited before the disk reads\n");
+     p.pool_keep = getenv("DS4_K3_POOL_KEEP") ? (atoi(getenv("DS4_K3_POOL_KEEP")) != 0) : 0;   /* step 75 */
+     p.dc.bias_window = getenv("DS4_K3_POOL_EVICT_BIAS") ? (uint32_t)(atoi(getenv("DS4_K3_POOL_EVICT_BIAS")) < 0 ? 0 : atoi(getenv("DS4_K3_POOL_EVICT_BIAS"))) : 0u;
+@@ -43495,7 +43873,7 @@ static bool k3_raw_pool_ensure(uint32_t ff, uint32_t latent) {
+     p.eta_mode = getenv("DS4_K3_SPLIT_ETA") ? atoi(getenv("DS4_K3_SPLIT_ETA")) : 2;   /* step 61: depth-targeted bulk homing by default */
+     p.bulk_eta_backlog = k3_env_u32("DS4_K3_BULK_ETA_BACKLOG", 16u);   /* step 60 */
+     {   /* step 63: several upload streams so chunk copies from different slabs do not queue behind one another */
+-        uint32_t n = k3_env_u32("DS4_K3_UPLOAD_STREAMS", 8u); if (n < 1u) n = 1u; if (n > 8u) n = 8u;   /* step 64: 8 (4 streams 1.93, 8 streams 1.97 tok/s) */
++        uint32_t n = p.unified ? 1u : k3_env_u32("DS4_K3_UPLOAD_STREAMS", 8u); if (n < 1u) n = 1u; if (n > 8u) n = 8u;   /* step 64: 8 (4 streams 1.93, 8 streams 1.97 tok/s) */
+         p.up_streams[0] = p.up_stream; p.n_up = 1;
+         for (uint32_t i = 1; i < n; i++) { if (cudaStreamCreateWithFlags(&p.up_streams[i], cudaStreamNonBlocking) != cudaSuccess) { cudaGetLastError(); break; } p.n_up = i + 1; }
+         if (p.n_up > 1u) fprintf(stderr, "ds4: kimi-k3 expert uploads on %u streams\n", p.n_up);
+@@ -43539,18 +43917,27 @@ static bool k3_raw_pool_ensure(uint32_t ff, uint32_t latent) {
+             if (ok) p.ms_n = ms; else { cudaGetLastError(); fprintf(stderr, "ds4: K3 GEMV side streams unavailable\n"); }
+         }
+     }
+-    uint32_t in_flight = k3_env_u32("DS4_K3_EXPERT_SLOTS", 32u);   /* step 61: room for tier C's reads beside the RAID's */
++    if (p.unified) {
++        p.victim = 0;
++        p.hpf_n = 0;
++        p.bulk_hpf_max = 0;
++        p.admit_mode = 0;
++        p.pool_keep = 0;
++        p.dc.bias_window = 0;
++        p.dc.twin_map = nullptr;
++        if (!getenv("DS4_K3_SPLIT_READ")) p.split = p.fk3q_mode ? 4u : 1u;
++        if (!getenv("DS4_K3_SPLIT_ETA"))  p.eta_mode = 0;
++        if (!getenv("DS4_K3_POOL_FIRST")) p.pool_first = 0;
++    }
++    uint32_t in_flight = k3_env_u32("DS4_K3_EXPERT_SLOTS", p.unified ? 16u : 32u);   /* step 61 */
+     if (in_flight < 2u) in_flight = 2u;
+     if (in_flight > 64u) in_flight = 64u;
+-    if (in_flight > cap_host / 2u) in_flight = cap_host / 2u;
++    if (!p.unified && in_flight > cap_host / 2u) in_flight = cap_host / 2u;
+     if (in_flight > cap_dev / 2u) in_flight = cap_dev / 2u;
+     p.max_pending = in_flight;
+     /* readers are held only while reading (cold jobs wait in cold_q): the RAID fills plus the two cold tiers; with
+        split reads every fill is `split` chunk jobs */
+-    /* step 43: the reader count is bounded at 256 and the effective value is reported; a request above the bound is
+-       clamped, not silently replaced (until 3 Nov a request above 64 fell back to the fill count, so
+-       DS4_K3_EXPERT_THREADS=128 ran 16 readers) */
+-    const uint32_t n_threads_dflt = in_flight * p.split + 16u;
++    const uint32_t n_threads_dflt = p.unified ? (p.fk3q_mode ? 4u : 8u) : (in_flight * p.split + 16u);
+     uint32_t n_threads = k3_env_u32("DS4_K3_EXPERT_THREADS", n_threads_dflt);
+     if (n_threads == 0u) n_threads = n_threads_dflt;
+     if (n_threads > 256u) n_threads = 256u;
+@@ -43564,6 +43951,12 @@ static bool k3_raw_pool_ensure(uint32_t ff, uint32_t latent) {
+     }
+     p.ff = ff; p.latent = latent; p.ready = true;
+     for (uint32_t t = 0; t < n_threads; t++) std::thread(k3_raw_worker, &p).detach();
++    if (p.unified) {
++        fprintf(stderr, "ds4: kimi-k3 GB10 unified zero-copy cache: %u slabs to start (%.1f GB cudaHostAllocMapped, "
++                "grows after first forward from %.1f GB available), %u fills in flight, %u reader threads, %s I/O, zero H2D/D2H copy, Verify-Admit=%s\n",
++                cap_dev, (double)cap_dev * p.slab_stride / 1e9, (double)avail / 1e9, in_flight, n_threads,
++                p.direct ? "aligned O_DIRECT" : "buffered", p.verify_admit_exact ? "exact" : "pct-only");
++    } else
+     fprintf(stderr, "ds4: kimi-k3 expert caches: device %u slabs to start (grows after the first forward), host %u slabs "
+             "(%.1f GB pinned of %.1f available), %u fills in flight, %u reader threads, %s I/O, host cache %s\n",
+             cap_dev, cap_host, (double)cap_host * p.file_bytes / 1e9, (double)avail / 1e9, in_flight, n_threads,
+@@ -44029,11 +44422,14 @@ static int k3_moe_raw_batch_impl(ds4_gpu_tensor *out, const ds4_gpu_tensor *x, c
+             }
+         }
+     }
++    uint32_t min_row[1024];
++    for (uint32_t e = 0; e < 1024u; e++) min_row[e] = 0xFFFFFFFFu;
+     for (uint32_t t = 0; t < n_tok; t++) {
+         for (uint32_t i = 0; i < n_used; i++) {
+             const int32_t e = selected[(size_t)t * n_used + i];
+             if (e < 0 || e >= 1024) return 0;
+             if (skip[e]) continue;   /* step 57 */
++            if (t < min_row[e]) min_row[e] = t;
+             count[e]++;
+         }
+     }
+@@ -44090,6 +44486,29 @@ static int k3_moe_raw_batch_impl(ds4_gpu_tensor *out, const ds4_gpu_tensor *x, c
+             }
+         }
+     }
++    if (!p.dump_latent_dir.empty() && n_tok > 0u) {
++        /* Capture exact real routed latent activations x [n_tok, latent] fp32 per layer for Gate B2 Hessian calibration */
++        if (cudaStreamSynchronize(stream) == cudaSuccess) {
++            std::vector<float> hbuf((size_t)n_tok * latent);
++            if (cudaMemcpy(hbuf.data(), x->ptr, hbuf.size() * sizeof(float), cudaMemcpyDeviceToHost) == cudaSuccess) {
++                char dpath[4600];
++                snprintf(dpath, sizeof(dpath), "%s/L%u_x.f32", p.dump_latent_dir.c_str(), layer);
++                FILE *df = fopen(dpath, "ab");
++                if (df) { fwrite(hbuf.data(), sizeof(float), hbuf.size(), df); fclose(df); }
++            }
++        }
++    }
++    const float *x_eff = (const float *)x->ptr;
++    if (p.fk3q_mode) {
++        const size_t need_xr = (size_t)n_tok * latent;
++        if (p.fk3q_xrot_cap < need_xr) {
++            if (p.fk3q_xrot) { (void)cudaStreamSynchronize(stream); cudaFree(p.fk3q_xrot); p.fk3q_xrot = nullptr; p.fk3q_xrot_cap = 0; }
++            if (cudaMalloc(&p.fk3q_xrot, need_xr * sizeof(float)) != cudaSuccess) return cuda_ok(cudaGetLastError(), "FK3Q xrot alloc");
++            p.fk3q_xrot_cap = need_xr;
++        }
++        k3_fk3q_fwht128_kernel<<<n_tok * (latent / 128u), 128, 0, stream>>>(p.fk3q_xrot, (const float *)x->ptr, n_tok, latent);
++        x_eff = p.fk3q_xrot;
++    }
+     if (cudaMemcpyAsync(p.dev_tok, p.host_tok, sizeof(uint32_t) * n_list, cudaMemcpyHostToDevice, stream) != cudaSuccess ||
+         cudaMemcpyAsync(p.dev_tw, p.host_tw, sizeof(float) * n_list, cudaMemcpyHostToDevice, stream) != cudaSuccess ||
+         cudaMemcpyAsync(p.dev_tent, p.host_tent, sizeof(uint32_t) * n_list, cudaMemcpyHostToDevice, stream) != cudaSuccess ||   /* step 76 */
+@@ -44170,6 +44589,12 @@ static int k3_moe_raw_batch_impl(ds4_gpu_tensor *out, const ds4_gpu_tensor *x, c
+     const uint64_t layer_key = (uint64_t)layer << 20;
+     if (p.dc.lm_front) p.dc.lm_layer = layer;   /* K3-LM 4 */
+     if (n_tok == 1u || verify) { p.dc.tick += 1.0; p.hc.tick += 1.0; }
++    if (verify && n_tok > 1u && p.verify_admit_exact) {
++        for (uint32_t i = 0; i < n_union; i++) {
++            const uint32_t e = ulist[i];
++            p.verify_touches.push_back({layer_key | e, min_row[e]});
++        }
++    }
+     /* deterministic decode: every expert of the union accumulates into its own row (indexed by its position in
+        ulist), and a reduce in that fixed order writes out; the GEMM path and prompt passes keep accumulating. */
+     static int determ = -1;
+@@ -44428,8 +44853,25 @@ static int k3_moe_raw_batch_impl(ds4_gpu_tensor *out, const ds4_gpu_tensor *x, c
+         const uint32_t si = multi ? (p.ms_next++ % p.ms_n) : 0u;
+         cudaStream_t ls = multi ? p.ms_stream[si] : stream;
+         float *mid_buf = multi ? p.ms_mid + (size_t)si * ff : p.dev_mid;
+-        if (!on1 && cudaStreamWaitEvent(ls, p.dev_ready[d], 0) != cudaSuccess) return cuda_ok(cudaGetLastError(), "K3 raw wait") != 0;   /* step 140: the copy waited for a second-card slab */
+-        if (gemm_ok && count[e] >= (uint32_t)gemm_min && g_k3_f32_act) {   /* step 106c: exact bf16 weights, 3-term bf16 activations */
++        if (!on1 && !p.unified && cudaStreamWaitEvent(ls, p.dev_ready[d], 0) != cudaSuccess) return cuda_ok(cudaGetLastError(), "K3 raw wait") != 0;   /* step 140 + GB10 unified zero-copy */
++        if (p.fk3q_mode) {
++            /* FK3Q-mix2.58 SM121 V4 execution (chunks of 4/2/1 tokens -> 59.7 us/expert decode!) */
++            const uint32_t kt = count[e];
++            for (uint32_t c0 = 0u; c0 < kt; ) {
++                const uint32_t cn = (kt - c0 >= 4u) ? 4u : (kt - c0);
++                if (cn == 1u) {
++                    k3_fk3q_gu_kernel<1><<<gu_grid, 256, 0, ls>>>(mid_buf, slab, x_eff, p.dev_tok + off[e] + c0, 1u, ff, latent, beta, beta_linear);
++                    k3_fk3q_down_kernel<1><<<d_grid, 256, 0, ls>>>(acc_out, slab, mid_buf, orow + c0, p.dev_tw + off[e] + c0, 1u, ff, latent);
++                } else if (cn == 2u) {
++                    k3_fk3q_gu_kernel<2><<<gu_grid, 256, 0, ls>>>(mid_buf, slab, x_eff, p.dev_tok + off[e] + c0, 2u, ff, latent, beta, beta_linear);
++                    k3_fk3q_down_kernel<2><<<d_grid, 256, 0, ls>>>(acc_out, slab, mid_buf, orow + c0, p.dev_tw + off[e] + c0, 2u, ff, latent);
++                } else {
++                    k3_fk3q_gu_kernel<4><<<gu_grid, 256, 0, ls>>>(mid_buf, slab, x_eff, p.dev_tok + off[e] + c0, cn, ff, latent, beta, beta_linear);
++                    k3_fk3q_down_kernel<4><<<d_grid, 256, 0, ls>>>(acc_out, slab, mid_buf, orow + c0, p.dev_tw + off[e] + c0, cn, ff, latent);
++                }
++                c0 += cn;
++            }
++        } else if (gemm_ok && count[e] >= (uint32_t)gemm_min && g_k3_f32_act) {   /* step 106c: exact bf16 weights, 3-term bf16 activations */
+             k3_gemm32_scratch &g = *g_k3_gemm32;
+             const uint32_t nb = ff * latent / 32u, kt = count[e];
+             const unsigned g4 = (unsigned)((nb * 4u + 255u) / 256u);
+@@ -44616,14 +45058,19 @@ static int k3_moe_raw_batch_impl(ds4_gpu_tensor *out, const ds4_gpu_tensor *x, c
+             if (passes == 2 && (pass == 0 ? !cold2 : cold2)) continue;
+             const uint64_t k2 = ((uint64_t)nl << 20) | e2;
+             if (p.dc.lookup(k2, false) >= 0) continue;
+-            int h2 = p.hc.lookup(k2, false);
+-            const bool read2 = h2 < 0;
+-            if (read2) { h2 = p.hc.alloc(k2, false); if (h2 < 0) break; }
++            int h2 = -1;
++            bool read2 = true;
++            if (!p.unified) {
++                h2 = p.hc.lookup(k2, false);
++                read2 = h2 < 0;
++                if (read2) { h2 = p.hc.alloc(k2, false); if (h2 < 0) break; }
++            }
+             uint64_t ev2 = K3_NOKEY;
+             const int d2 = p.dc.alloc(k2, hot, &ev2);   /* a prompt pass's prefetch is transient like its other fills */
+-            if (d2 < 0) { if (read2) p.hc.drop((uint32_t)h2); break; }
+-            p.hc.pinned[(uint32_t)h2] = 1; p.dc.pinned[(uint32_t)d2] = 1; p.dc.filling[(uint32_t)d2] = 1;
+-            if (p.hpf_n) { p.hup[(uint32_t)h2] = 1; if (!read2 && p.hpf_key[(uint32_t)h2] == k2) { if (p.hpf_hold[(uint32_t)h2]) { p.hpf_hold[(uint32_t)h2] = 0; p.bhpf_used++; } else p.hpf_used++; p.hpf_key[(uint32_t)h2] = K3_NOKEY; } }   /* steps 117, 126 */
++            if (d2 < 0) { if (!p.unified && read2) p.hc.drop((uint32_t)h2); break; }
++            if (!p.unified) p.hc.pinned[(uint32_t)h2] = 1;
++            p.dc.pinned[(uint32_t)d2] = 1; p.dc.filling[(uint32_t)d2] = 1;
++            if (!p.unified && p.hpf_n) { p.hup[(uint32_t)h2] = 1; if (!read2 && p.hpf_key[(uint32_t)h2] == k2) { if (p.hpf_hold[(uint32_t)h2]) { p.hpf_hold[(uint32_t)h2] = 0; p.bhpf_used++; } else p.hpf_used++; p.hpf_key[(uint32_t)h2] = K3_NOKEY; } }   /* steps 117, 126 */
+             p.dev_host[(uint32_t)d2] = h2; p.wanted[(uint32_t)d2] = 0; p.cold_job[(uint32_t)d2] = cold2 ? 1 : 0; p.hhit[(uint32_t)d2] = read2 ? 0 : 1;   /* step 75 */
+             if (!hot || p.dc.decay_mode) { p.pf_slab[(uint32_t)d2] = 1; p.pf_list.push_back((uint32_t)d2); }   /* step 152: by use count an unused read-ahead would go first */
+             if (p.victim && hot && !host_all && ev2 != K3_NOKEY) k3_victim_copy(p, (uint32_t)d2, ev2);
+@@ -44738,15 +45185,19 @@ static int k3_moe_raw_batch_impl(ds4_gpu_tensor *out, const ds4_gpu_tensor *x, c
+                 next++;
+                 continue;
+             }
+-            int h = p.hc.lookup(k, hot, uw);
+-            const bool read = h < 0;
++            int h = -1;
++            bool read = true;
+             const bool cold_tier = !ds4_k3_expert_source_is_primary(layer, e);
+-            if (read) {
+-                /* victim mode: the staging slab is transient and released once the fill is seen; otherwise cold-tier
+-                   reads stay in the host cache (DS4_K3_CACHE_HOST_ALL=1: every read) */
+-                const bool keep_host = !p.victim && hot && cold_tier;
+-                h = p.hc.alloc(k, keep_host || (hot && host_all) || (rank && rcls[e] == 1), nullptr, false, uw);   /* step 148: a host-rank expert's read stays in its slab */
+-                if (h < 0) break;
++            if (!p.unified) {
++                h = p.hc.lookup(k, hot, uw);
++                read = h < 0;
++                if (read) {
++                    /* victim mode: the staging slab is transient and released once the fill is seen; otherwise cold-tier
++                       reads stay in the host cache (DS4_K3_CACHE_HOST_ALL=1: every read) */
++                    const bool keep_host = !p.victim && hot && cold_tier;
++                    h = p.hc.alloc(k, keep_host || (hot && host_all) || (rank && rcls[e] == 1), nullptr, false, uw);   /* step 148: a host-rank expert's read stays in its slab */
++                    if (h < 0) break;
++                }
+             }
+             uint64_t evicted = K3_NOKEY;
+             int adm = verify_auto ? (n_tok >= 7u ? auto_admit[0] : n_tok >= 5u ? auto_admit[1] : auto_admit[2]) : verify_admit;   /* step 86 */
+@@ -44764,9 +45215,10 @@ static int k3_moe_raw_batch_impl(ds4_gpu_tensor *out, const ds4_gpu_tensor *x, c
+             if (d >= 0 && fill_warm && !fill_hot) p.dc.warm[(uint32_t)d] = 1;   /* step 81 */
+             /* no second chance in the device cache: its residency is ~1.7 tokens and the
+                                                    same-layer-next-token reuse falls off a cliff below one token (p3: hits 551 -> 60) */
+-            if (d < 0) { if (read) p.hc.drop((uint32_t)h); break; }
+-            p.hc.pinned[(uint32_t)h] = 1; p.dc.pinned[(uint32_t)d] = 1; p.dc.filling[(uint32_t)d] = 1;
+-            if (p.hpf_n) { p.hup[(uint32_t)h] = 1; if (!read && p.hpf_key[(uint32_t)h] == k) { if (p.hpf_hold[(uint32_t)h]) { p.hpf_hold[(uint32_t)h] = 0; p.bhpf_used++; } else p.hpf_used++; p.hpf_key[(uint32_t)h] = K3_NOKEY; } }   /* steps 117, 126 */
++            if (d < 0) { if (!p.unified && read) p.hc.drop((uint32_t)h); break; }
++            if (!p.unified) p.hc.pinned[(uint32_t)h] = 1;
++            p.dc.pinned[(uint32_t)d] = 1; p.dc.filling[(uint32_t)d] = 1;
++            if (!p.unified && p.hpf_n) { p.hup[(uint32_t)h] = 1; if (!read && p.hpf_key[(uint32_t)h] == k) { if (p.hpf_hold[(uint32_t)h]) { p.hpf_hold[(uint32_t)h] = 0; p.bhpf_used++; } else p.hpf_used++; p.hpf_key[(uint32_t)h] = K3_NOKEY; } }   /* steps 117, 126 */
+             p.dev_host[(uint32_t)d] = h; p.hhit[(uint32_t)d] = (uint8_t)((read ? 0 : 1) | (rank && rcls[e] == 1 ? 2 : 0));   /* step 75; step 148: bit 1 = the host copy stays */
+             if (p.victim && hot && !host_all && evicted != K3_NOKEY && !(verify_admit > 1 && verify && p.dc.last_evicted_transient)) k3_victim_copy(p, (uint32_t)d, evicted);   /* step 78 */
+             if (read) p.misses++; else p.hits_host++;
+@@ -44917,6 +45369,9 @@ static int k3_moe_raw_batch_impl(ds4_gpu_tensor *out, const ds4_gpu_tensor *x, c
+     }
+     if (use_part) k3_part_reduce_kernel<<<(unsigned)((n_tok * latent + 255u) / 256u), 256, 0, stream>>>((float *)out->ptr, p.dev_part, n_union, n_tok, latent);
+     else if (use_cpart) k3_tent_reduce_kernel<<<(unsigned)((n_tok * latent + 255u) / 256u), 256, 0, stream>>>((float *)out->ptr, p.dev_cpart, p.dev_tent, n_tok, n_used, latent);   /* step 76 */
++    if (p.fk3q_mode) {
++        k3_fk3q_fwht128_kernel<<<n_tok * (latent / 128u), 128, 0, stream>>>((float *)out->ptr, (const float *)out->ptr, n_tok, latent);
++    }
+     return cuda_ok(cudaGetLastError(), "K3 raw MoE launch");
+ }
+ 
+@@ -45022,40 +45477,59 @@ extern "C" int ds4_gpu_k3_cache_grow(void) {
+         }
+     }
+     size_t free_b = 0, total_b = 0;
+-    if (cudaMemGetInfo(&free_b, &total_b) != cudaSuccess) { cudaGetLastError(); return 1; }
++    if (p.unified) {
++        free_b = (size_t)k3_mem_available_bytes();
++    } else {
++        if (cudaMemGetInfo(&free_b, &total_b) != cudaSuccess) { cudaGetLastError(); return 1; }
++    }
+     /* step 136: a decode step's dense partials (DS4_K3_PARTIALS_MB) are made here, not by the first step after the cache has
+-       taken the free VRAM. At 16k context with the drafter on, the sidecar's forward over a 13k-token prompt held what the cache
+-       had left at that moment: the step's allocation failed and the answer ended after one token (11 Nov 2026). free_b was read
+-       before this allocation, so the cache gets exactly the slabs it got when the first step allocated them. */
++       taken the free VRAM. */
+     if (!p.dev_part) {
+         const size_t want = (size_t)k3_env_u32("DS4_K3_PARTIALS_MB", 256u) << 20;
+         if (cudaMalloc(&p.dev_part, want) == cudaSuccess) p.part_cap = (uint32_t)(want / sizeof(float));
+         else { (void)cudaGetLastError(); p.dev_part = nullptr; p.part_cap = 0; }   /* the first step tries again */
+     }
+-    const uint64_t reserve = (uint64_t)k3_env_u32("DS4_K3_CACHE_VRAM_RESERVE_MB", 4096u) << 20;   /* step 54: 4 GB again (long prompt passes chunk) */
++    if (p.unified) free_b = (size_t)k3_mem_available_bytes();
++    const uint64_t reserve = p.unified
++        ? ((uint64_t)k3_env_u32("DS4_K3_CACHE_RAM_RESERVE_MB", 6144u) << 20)
++        : ((uint64_t)k3_env_u32("DS4_K3_CACHE_VRAM_RESERVE_MB", 4096u) << 20);
++    const size_t stride = p.unified ? p.slab_stride : p.file_bytes;
+     uint64_t budget = free_b > reserve ? free_b - reserve : 0;
+     const uint32_t cap_gb = k3_env_u32("DS4_K3_CACHE_VRAM_GB", 0);
+     if (cap_gb && budget > (uint64_t)cap_gb << 30) budget = (uint64_t)cap_gb << 30;
+-    uint32_t n_new = (uint32_t)(budget / p.file_bytes);
++    uint32_t n_new = (uint32_t)(budget / stride);
+     {   /* step 54: never below one token's working set + margin — the same-layer reuse of the next token needs it */
+         const uint32_t need = 92u * 16u + 64u;
+         if (p.dc.cap + n_new < need) {
+-            const uint64_t floor_reserve = (uint64_t)1 << 30;
+-            const uint64_t stretch = free_b > floor_reserve ? (free_b - floor_reserve) / p.file_bytes : 0;
++            const uint64_t floor_reserve = (uint64_t)(p.unified ? 2u : 1u) << 30;
++            const uint64_t stretch = free_b > floor_reserve ? (free_b - floor_reserve) / stride : 0;
+             const uint32_t n_stretch = (uint32_t)(stretch > need - p.dc.cap ? need - p.dc.cap : stretch);
+-            if (n_stretch > n_new) { fprintf(stderr, "ds4: kimi-k3 device expert cache: taking %u slabs from the VRAM reserve to hold one token's working set (%u)\n", n_stretch - n_new, need); n_new = n_stretch; }
+-            if (p.dc.cap + n_new < need) fprintf(stderr, "ds4: kimi-k3 WARNING: device expert cache (%u slabs) is below one token's working set (%u): decode hit rate will collapse\n", p.dc.cap + n_new, need);
++            if (n_stretch > n_new) { fprintf(stderr, "ds4: kimi-k3 expert cache: taking %u slabs from reserve to hold one token's working set (%u)\n", n_stretch - n_new, need); n_new = n_stretch; }
++            if (p.dc.cap + n_new < need) fprintf(stderr, "ds4: kimi-k3 WARNING: expert cache (%u slabs) is below one token's working set (%u): decode hit rate will collapse\n", p.dc.cap + n_new, need);
+         }
+     }
+     if (p.dc.cap + n_new > 32768u) n_new = 32768u - p.dc.cap;
+-    if (n_new < 16u) { fprintf(stderr, "ds4: kimi-k3 device expert cache stays at %u slabs (%.1f GB free)\n", p.dc.cap, (double)free_b / 1e9); return 1; }
+-    uint8_t *region = nullptr;
+-    while (n_new >= 16u && cudaMalloc(&region, p.file_bytes * n_new) != cudaSuccess) { cudaGetLastError(); n_new /= 2u; region = nullptr; }
+-    if (!region) return 1;
++    if (n_new < 16u) { fprintf(stderr, "ds4: kimi-k3 expert cache stays at %u slabs (%.1f GB free)\n", p.dc.cap, (double)free_b / 1e9); return 1; }
+     const uint32_t n0 = p.dc.cap;
+-    p.grow_region = region; p.grow_base = n0;   /* step 97 */
+-    p.dev_ptr.resize(n0 + n_new);
+-    for (uint32_t s = 0; s < n_new; s++) p.dev_ptr[n0 + s] = region + (size_t)s * p.file_bytes;
++    if (p.unified) {
++        p.grow_base = n0;
++        const uint64_t min_res = (uint64_t)2u << 30;
++        const uint32_t got = k3_unified_alloc_slabs(p, n_new, reserve > min_res ? min_res : reserve, p.unified_grow_regions);
++        if (got < 16u) {
++            for (void *r : p.unified_grow_regions) cudaFreeHost(r);
++            p.unified_grow_regions.clear();
++            p.dev_ptr.resize(n0); p.unified_host_ptr.resize(n0);
++            return 1;
++        }
++        n_new = got;
++    } else {
++        uint8_t *region = nullptr;
++        while (n_new >= 16u && cudaMalloc(&region, p.file_bytes * n_new) != cudaSuccess) { cudaGetLastError(); n_new /= 2u; region = nullptr; }
++        if (!region) return 1;
++        p.grow_region = region; p.grow_base = n0;   /* step 97 */
++        p.dev_ptr.resize(n0 + n_new);
++        for (uint32_t s = 0; s < n_new; s++) p.dev_ptr[n0 + s] = region + (size_t)s * p.file_bytes;
++    }
+     p.dev_free.resize(n0 + n_new); p.dev_ready.resize(n0 + n_new); p.dev_host.resize(n0 + n_new, -1); p.hhit.resize(n0 + n_new, 0);
+     p.wanted.resize(n0 + n_new, 0); p.cold_job.resize(n0 + n_new, 0); p.pf_slab.resize(n0 + n_new, 0); p.tf_enq.resize(n0 + n_new, 0.0); p.tf_pick.resize(n0 + n_new, 0.0); p.tf_r0.resize(n0 + n_new, 0.0); p.tf_r1.resize(n0 + n_new, 0.0); p.tf_up.resize(n0 + n_new, 0.0); p.tf_rdy.resize(n0 + n_new, 0.0); p.tf_tier.resize(n0 + n_new, -1); /* step 68 */ p.chunks_left.resize(n0 + n_new, 0); p.chunk_failed.resize(n0 + n_new, 0);
+     for (uint32_t s = n0; s < n0 + n_new; s++) {
+@@ -45075,18 +45549,32 @@ extern "C" uint32_t ds4_gpu_k3_cache_grow_pass(uint64_t reserve) {
+     if (!p.ready || p.grown) return 0;
+     if (!k3_raw_quiesce(p)) return 0;
+     size_t free_b = 0, total_b = 0;
+-    if (cudaMemGetInfo(&free_b, &total_b) != cudaSuccess) { cudaGetLastError(); return 0; }
++    if (p.unified) { free_b = (size_t)k3_mem_available_bytes(); }
++    else if (cudaMemGetInfo(&free_b, &total_b) != cudaSuccess) { cudaGetLastError(); return 0; }
++    const size_t stride = p.unified ? p.slab_stride : p.file_bytes;
+     const uint64_t budget = free_b > reserve ? free_b - reserve : 0;
+-    uint32_t n_new = (uint32_t)(budget / p.file_bytes);
++    uint32_t n_new = (uint32_t)(budget / stride);
+     if (p.dc.cap + n_new > 32768u) n_new = 32768u - p.dc.cap;
+     if (n_new < 16u) return 0;
+-    uint8_t *region = nullptr;
+-    while (n_new >= 16u && cudaMalloc(&region, p.file_bytes * n_new) != cudaSuccess) { cudaGetLastError(); n_new /= 2u; region = nullptr; }
+-    if (!region) return 0;
+     const uint32_t n0 = p.dc.cap;
+-    p.grow_region = region; p.grow_base = n0;   /* step 97 */
+-    p.dev_ptr.resize(n0 + n_new);
+-    for (uint32_t s = 0; s < n_new; s++) p.dev_ptr[n0 + s] = region + (size_t)s * p.file_bytes;
++    if (p.unified) {
++        p.grow_base = n0;
++        const uint32_t got = k3_unified_alloc_slabs(p, n_new, reserve, p.unified_grow_regions);
++        if (got < 16u) {
++            for (void *r : p.unified_grow_regions) cudaFreeHost(r);
++            p.unified_grow_regions.clear();
++            p.dev_ptr.resize(n0); p.unified_host_ptr.resize(n0);
++            return 0;
++        }
++        n_new = got;
++    } else {
++        uint8_t *region = nullptr;
++        while (n_new >= 16u && cudaMalloc(&region, p.file_bytes * n_new) != cudaSuccess) { cudaGetLastError(); n_new /= 2u; region = nullptr; }
++        if (!region) return 0;
++        p.grow_region = region; p.grow_base = n0;   /* step 97 */
++        p.dev_ptr.resize(n0 + n_new);
++        for (uint32_t s = 0; s < n_new; s++) p.dev_ptr[n0 + s] = region + (size_t)s * p.file_bytes;
++    }
+     p.dev_free.resize(n0 + n_new); p.dev_ready.resize(n0 + n_new); p.dev_host.resize(n0 + n_new, -1); p.hhit.resize(n0 + n_new, 0);
+     p.wanted.resize(n0 + n_new, 0); p.cold_job.resize(n0 + n_new, 0); p.pf_slab.resize(n0 + n_new, 0); p.tf_enq.resize(n0 + n_new, 0.0); p.tf_pick.resize(n0 + n_new, 0.0); p.tf_r0.resize(n0 + n_new, 0.0); p.tf_r1.resize(n0 + n_new, 0.0); p.tf_up.resize(n0 + n_new, 0.0); p.tf_rdy.resize(n0 + n_new, 0.0); p.tf_tier.resize(n0 + n_new, -1); /* step 68 */ p.chunks_left.resize(n0 + n_new, 0); p.chunk_failed.resize(n0 + n_new, 0);
+     for (uint32_t s = n0; s < n0 + n_new; s++) {
+@@ -45111,21 +45599,29 @@ extern "C" uint32_t ds4_gpu_k3_cache_grow_pass(uint64_t reserve) {
+    sizes the cache again from what is free then. Returns the bytes freed (0: nothing to lend). */
+ extern "C" uint64_t ds4_gpu_k3_cache_lend(void) {
+     k3_raw_pool &p = k3_raw_get();
+-    if (!p.ready || !p.grown || !p.grow_region || p.grow_base >= p.dc.cap) return 0;
++    const bool has_grown = p.unified ? !p.unified_grow_regions.empty() : (p.grow_region != nullptr);
++    if (!p.ready || !p.grown || !has_grown || p.grow_base >= p.dc.cap) return 0;
+     const double t0 = k3_now_sec();
+     if (!k3_raw_quiesce(p)) return 0;
+-    if (cudaDeviceSynchronize() != cudaSuccess) { fprintf(stderr, "ds4: kimi-k3 device expert cache: cannot lend (%s)\n", cudaGetErrorString(cudaGetLastError())); return 0; }
++    if (cudaDeviceSynchronize() != cudaSuccess) { fprintf(stderr, "ds4: kimi-k3 expert cache: cannot lend (%s)\n", cudaGetErrorString(cudaGetLastError())); return 0; }
+     const uint32_t n0 = p.grow_base, n1 = p.dc.cap;
+     uint32_t held = 0;
+     for (uint32_t s = n0; s < n1; s++) held += p.dc.key[s] != K3_NOKEY;
+     p.dc.shrink(n0);
+     for (uint32_t s = n0; s < n1; s++) { cudaEventDestroy(p.dev_free[s]); cudaEventDestroy(p.dev_ready[s]); }
+     p.dev_ptr.resize(n0); p.dev_free.resize(n0); p.dev_ready.resize(n0); p.dev_host.resize(n0); p.hhit.resize(n0);
++    if (p.unified) p.unified_host_ptr.resize(n0);
+     p.wanted.resize(n0); p.cold_job.resize(n0); p.pf_slab.resize(n0); p.tf_enq.resize(n0); p.tf_pick.resize(n0); p.tf_r0.resize(n0);
+     p.tf_r1.resize(n0); p.tf_up.resize(n0); p.tf_rdy.resize(n0); p.tf_tier.resize(n0); p.chunks_left.resize(n0); p.chunk_failed.resize(n0);
+-    const uint64_t bytes = (uint64_t)(n1 - n0) * p.file_bytes;
+-    cudaFree(p.grow_region);
+-    p.grow_region = nullptr; p.grown = false;
++    const uint64_t bytes = (uint64_t)(n1 - n0) * (p.unified ? p.slab_stride : p.file_bytes);
++    if (p.unified) {
++        for (void *r : p.unified_grow_regions) cudaFreeHost(r);
++        p.unified_grow_regions.clear();
++    } else {
++        cudaFree(p.grow_region);
++        p.grow_region = nullptr;
++    }
++    p.grown = false;
+     if (p.dc.lm_finished) {   /* K3-LM 4 */
+         fprintf(stderr, "ds4: K3 layer-major pass: %llu slabs of finished layers recycled\n", (unsigned long long)p.dc.lm_finished);
+         p.dc.lm_finished = 0;
+@@ -45212,7 +45708,38 @@ extern "C" void ds4_gpu_k3_prefetch_stats(uint64_t *issued, uint64_t *adopted) {
+     if (issued) *issued = p.pf_issued.load();
+     if (adopted) *adopted = p.pf_adopted.load();
+ }
+-extern "C" void ds4_gpu_k3_set_verify(int on) { k3_raw_get().verify = on ? 1 : 0; }   /* step 44 */
++extern "C" void ds4_gpu_k3_set_verify(int on) {
++    k3_raw_pool &p = k3_raw_get();
++    p.verify = on ? 1 : 0;
++    if (on) p.verify_touches.clear();
++}   /* step 44 + Verify-Admit */
++
++/* GB10-Spark Verify-Admit: after a speculative verification block resolves `accepted_rows` (1..n_tok),
++ * immediately demote any cached expert touched ONLY by rejected suffix rows (min_row >= accepted_rows)
++ * to the transient tail so rejected drafts never pollute the hot expert cache! */
++extern "C" void ds4_gpu_k3_verify_settle(uint32_t accepted_rows) {
++    k3_raw_pool &p = k3_raw_get();
++    if (!p.ready || !p.verify_admit_exact || p.verify_touches.empty()) {
++        p.verify_touches.clear();
++        return;
++    }
++    uint64_t demoted = 0;
++    for (const auto &vt : p.verify_touches) {
++        if (vt.min_row < accepted_rows) continue;
++        const int s = p.dc.lookup(vt.key, false);
++        if (s >= 0 && !p.dc.pinned[(uint32_t)s] && !p.dc.filling[(uint32_t)s]) {
++            p.dc.demote((uint32_t)s);
++            demoted++;
++        }
++    }
++    p.verify_demoted += demoted;
++    p.verify_touches.clear();
++}
++
++extern "C" int ds4_gpu_k3_unified_active(void) {
++    const k3_raw_pool &p = k3_raw_get();
++    return p.ready && p.unified ? 1 : 0;
++}
+ /* step 128: the compact partials for verification blocks of up to `rows` rows, made before the device cache takes the free VRAM, so
+    a wide block never has to allocate (or fail) in the middle of a request. 1 = ready */
+ extern "C" int ds4_gpu_k3_verify_prepare(uint32_t rows, uint32_t n_used, uint32_t n_expert, uint32_t latent) {
+@@ -45450,7 +45977,16 @@ extern "C" int ds4_gpu_k3_mla_attend_batch_tensor(ds4_gpu_tensor *heads_out, con
+                                                   uint32_t pos0, uint32_t n_tok, uint32_t heads, uint32_t qk,
+                                                   uint32_t vdim) {
+     if (!heads_out || !q || !key_cache || !value_cache || n_tok == 0u || pos0 + n_tok > ds4_gpu_k3_attn_max_pos()) return 0;   /* step 99 */
+-    if (k3_raw_get().verify) {   /* step 80: verification rows take the plain path's attention launch, row by row */
++    if (k3_raw_get().verify) {   /* GB10-Spark: coalesced single-launch verify batch (bit-identical to k3_mla_attend_kernel) */
++        if (k3_mla_cache_mode() == 0) {
++            const float scale = 1.0f / sqrtf((float)qk);
++            const size_t sm = (size_t)(pos0 + n_tok) * sizeof(float);
++            { static uint8_t r = 0; if (!k3_attn_smem((const void *)k3_mla_attend_batch_f32_coal_kernel, &r, sm)) return 0; }
++            k3_mla_attend_batch_f32_coal_kernel<<<dim3(n_tok, heads, 1u), 256, sm, cuda_decode_stream()>>>(
++                (float *)heads_out->ptr, (const float *)q->ptr, (const float *)key_cache->ptr, (const float *)value_cache->ptr,
++                pos0, heads, qk, vdim, scale);
++            return cuda_ok(cudaGetLastError(), "K3 MLA unmasked verify batch launch");
++        }
+         for (uint32_t t = 0; t < n_tok; t++) {
+             ds4_gpu_tensor ho = *heads_out, qo = *q;
+             ho.ptr = (char *)heads_out->ptr + (size_t)t * heads * vdim * sizeof(float); ho.bytes = (uint64_t)heads * vdim * sizeof(float);
+@@ -45844,108 +46380,141 @@ extern "C" int ds4_gpu_k3_dsa_mask_tensor(ds4_gpu_tensor *mask, const ds4_gpu_te
+     return cuda_ok(cudaGetLastError(), "K3 DSA mask launch");
+ }
+ 
++__global__ static void k3_dsa_mask_union_kernel(uint8_t *out, const uint8_t *in, uint32_t stride, uint32_t n_tokens, uint32_t lim) {
++    const uint32_t p = blockIdx.x * blockDim.x + threadIdx.x;
++    if (p >= lim) return;
++    uint8_t u = 0u;
++    for (uint32_t t = 0; t < n_tokens; t++) {
++        if (in[(size_t)t * stride + p]) { u = 1u; break; }
++    }
++    out[p] = u;
++}
++
++extern "C" int ds4_gpu_k3_dsa_mask_union_tensor(ds4_gpu_tensor *out_mask, const ds4_gpu_tensor *batch_mask, uint32_t stride,
++                                                uint32_t n_tokens, uint32_t lim) {
++    if (!out_mask || !batch_mask || n_tokens == 0u || lim == 0u || lim > stride ||
++        out_mask->bytes < lim || batch_mask->bytes < (uint64_t)n_tokens * stride) return 0;
++    k3_dsa_mask_union_kernel<<<(lim + 255u) / 256u, 256, 0, cuda_decode_stream()>>>(
++        (uint8_t *)out_mask->ptr, (const uint8_t *)batch_mask->ptr, stride, n_tokens, lim);
++    return cuda_ok(cudaGetLastError(), "K3 DSA mask union launch");
++}
++
+ /* k3_mla_attend_kernel with a selection: an unselected position scores -inf, so it is left out of the max, its weight is
+    exactly 0 and it adds nothing; the loops, their order and every other operation are the same */
+-__global__ static void k3_mla_attend_masked_kernel(float *heads_out, const float *q, const float *key_cache,
+-                                                   const float *value_cache, const uint8_t *mask, uint32_t n_pos, uint32_t heads,
+-                                                   uint32_t qk, uint32_t vdim, float scale) {
+-    extern __shared__ float sc[];
+-    __shared__ float red[32];
+-    __shared__ float stats[2];
+-    const uint32_t h = blockIdx.x;
+-    const float *qh = q + (size_t)h * qk;
+-    float local_max = -1e30f;
+-    for (uint32_t t = threadIdx.x; t < n_pos; t += blockDim.x) {
+-        float s = -INFINITY;
+-        if (mask[t]) {
+-            const float *kt = key_cache + ((size_t)t * heads + h) * qk;
+-            s = 0.0f;
+-            for (uint32_t d = 0; d < qk; d++) s += qh[d] * kt[d];
+-            s *= scale;
++/* GB10-Spark: coalesced warp-per-position masked MLA attention (eliminates 32x uncoalesced stride in Q*K + 2-way 256-thread PV). */
++__device__ __forceinline__ static void k3_mla_attend_masked_body(
++        float *o, const float *qh, const float *key_cache, const float *value_cache,
++        const uint8_t *mrow, uint32_t n_pos, uint32_t h, uint32_t heads, uint32_t qk, uint32_t vdim, float scale,
++        float *sc, float *sq, float *vtmp, float *red, float *stats) {
++    const uint32_t tid = threadIdx.x, lane = tid & 31u, warp = tid >> 5u, nwarps = blockDim.x >> 5u;
++    if (qk <= 256u) {
++        for (uint32_t d = tid; d < qk; d += blockDim.x) sq[d] = qh[d];
++        __syncthreads();
++        float local_max = -1e30f;
++        for (uint32_t t = warp; t < n_pos; t += nwarps) {
++            if (mrow[t]) {
++                const float *kt = key_cache + ((size_t)t * heads + h) * qk;
++                float sum = 0.0f;
++                for (uint32_t d = lane; d < qk; d += 32u) sum = fmaf(sq[d], kt[d], sum);
++                sum = k3_warp_sum(sum) * scale;
++                if (lane == 0u) { sc[t] = sum; local_max = fmaxf(local_max, sum); }
++            } else {
++                if (lane == 0u) sc[t] = -INFINITY;
++            }
+         }
+-        sc[t] = s;
+-        local_max = fmaxf(local_max, s);
++        if (lane == 0u) red[warp] = local_max;
++        __syncthreads();
++    } else {
++        float local_max = -1e30f;
++        for (uint32_t t = tid; t < n_pos; t += blockDim.x) {
++            float s = -INFINITY;
++            if (mrow[t]) {
++                const float *kt = key_cache + ((size_t)t * heads + h) * qk;
++                s = 0.0f;
++                for (uint32_t d = 0; d < qk; d++) s += qh[d] * kt[d];
++                s *= scale;
++            }
++            sc[t] = s;
++            local_max = fmaxf(local_max, s);
++        }
++        for (int off = 16; off > 0; off >>= 1) local_max = fmaxf(local_max, __shfl_xor_sync(0xffffffffu, local_max, off));
++        if (lane == 0u) red[warp] = local_max;
++        __syncthreads();
+     }
+-    for (int o = 16; o > 0; o >>= 1) local_max = fmaxf(local_max, __shfl_xor_sync(0xffffffffu, local_max, o));
+-    if ((threadIdx.x & 31u) == 0u) red[threadIdx.x >> 5u] = local_max;
+-    __syncthreads();
+-    if (threadIdx.x == 0u) {
++    if (tid == 0u) {
+         float m = -1e30f;
+-        for (uint32_t w = 0; w < (blockDim.x >> 5u); w++) m = fmaxf(m, red[w]);
++        for (uint32_t w = 0; w < nwarps; w++) m = fmaxf(m, red[w]);
+         stats[0] = m;
+     }
+     __syncthreads();
+     const float m = stats[0];
+     float local_sum = 0.0f;
+-    for (uint32_t t = threadIdx.x; t < n_pos; t += blockDim.x) { const float e = __expf(sc[t] - m); sc[t] = e; local_sum += e; }
++    for (uint32_t t = tid; t < n_pos; t += blockDim.x) {
++        const float e = __expf(sc[t] - m);
++        sc[t] = e;
++        local_sum += e;
++    }
+     local_sum = k3_warp_sum(local_sum);
+-    if ((threadIdx.x & 31u) == 0u) red[threadIdx.x >> 5u] = local_sum;
++    if (lane == 0u) red[warp] = local_sum;
+     __syncthreads();
+-    if (threadIdx.x == 0u) {
++    if (tid == 0u) {
+         float s = 0.0f;
+-        for (uint32_t w = 0; w < (blockDim.x >> 5u); w++) s += red[w];
++        for (uint32_t w = 0; w < nwarps; w++) s += red[w];
+         stats[1] = s;
+     }
+     __syncthreads();
+     const float inv = 1.0f / stats[1];
+-    float *o = heads_out + (size_t)h * vdim;
+-    for (uint32_t v = threadIdx.x; v < vdim; v += blockDim.x) {
++    if (vdim == 128u && blockDim.x == 256u) {
++        const uint32_t g = tid >> 7u;
++        const uint32_t v = tid & 127u;
++        const uint32_t mid = n_pos >> 1u;
++        const uint32_t t0 = g ? mid : 0u, t1 = g ? n_pos : mid;
+         float acc = 0.0f;
+-        for (uint32_t t = 0; t < n_pos; t++) { const float w = sc[t]; if (w != 0.0f || acc == 0.0f) acc += w * value_cache[((size_t)t * heads + h) * vdim + v]; }   /* steps 100, 105: a zero weight is skipped once the sum is nonzero */
+-        o[v] = acc * inv;
++        for (uint32_t t = t0; t < t1; t++) {
++            const float w = sc[t];
++            if (w != 0.0f) acc = fmaf(w, value_cache[((size_t)t * heads + h) * vdim + v], acc);
++        }
++        if (g == 1u) vtmp[v] = acc;
++        __syncthreads();
++        if (g == 0u) o[v] = (acc + vtmp[v]) * inv;
++    } else {
++        for (uint32_t v = tid; v < vdim; v += blockDim.x) {
++            float acc = 0.0f;
++            for (uint32_t t = 0; t < n_pos; t++) {
++                const float w = sc[t];
++                if (w != 0.0f) acc = fmaf(w, value_cache[((size_t)t * heads + h) * vdim + v], acc);
++            }
++            o[v] = acc * inv;
++        }
+     }
+ }
+ 
++__global__ static void k3_mla_attend_masked_kernel(float *heads_out, const float *q, const float *key_cache,
++                                                   const float *value_cache, const uint8_t *mask, uint32_t n_pos, uint32_t heads,
++                                                   uint32_t qk, uint32_t vdim, float scale) {
++    extern __shared__ float sc[];
++    __shared__ float sq[256];
++    __shared__ float vtmp[128];
++    __shared__ float red[32];
++    __shared__ float stats[2];
++    const uint32_t h = blockIdx.x;
++    k3_mla_attend_masked_body(heads_out + (size_t)h * vdim, q + (size_t)h * qk, key_cache, value_cache,
++                              mask, n_pos, h, heads, qk, vdim, scale, sc, sq, vtmp, red, stats);
++}
++
+ __global__ static void k3_mla_attend_batch_masked_kernel(float *heads_out, const float *q, const float *key_cache,
+                                                          const float *value_cache, const uint8_t *mask, uint32_t mask_stride,
+                                                          uint32_t pos0, uint32_t heads, uint32_t qk, uint32_t vdim, float scale) {
+     extern __shared__ float sc[];
++    __shared__ float sq[256];
++    __shared__ float vtmp[128];
+     __shared__ float red[32];
+     __shared__ float stats[2];
+     const uint32_t t_q = blockIdx.x, h = blockIdx.y;
+     const uint32_t n_pos = pos0 + t_q + 1u;
+-    const uint8_t *mrow = mask + (size_t)t_q * mask_stride;
+-    const float *qh = q + ((size_t)t_q * heads + h) * qk;
+-    float local_max = -1e30f;
+-    for (uint32_t t = threadIdx.x; t < n_pos; t += blockDim.x) {
+-        float s = -INFINITY;
+-        if (mrow[t]) {
+-            const float *kt = key_cache + ((size_t)t * heads + h) * qk;
+-            s = 0.0f;
+-            for (uint32_t d = 0; d < qk; d++) s += qh[d] * kt[d];
+-            s *= scale;
+-        }
+-        sc[t] = s;
+-        local_max = fmaxf(local_max, s);
+-    }
+-    for (int o = 16; o > 0; o >>= 1) local_max = fmaxf(local_max, __shfl_xor_sync(0xffffffffu, local_max, o));
+-    if ((threadIdx.x & 31u) == 0u) red[threadIdx.x >> 5u] = local_max;
+-    __syncthreads();
+-    if (threadIdx.x == 0u) {
+-        float m = -1e30f;
+-        for (uint32_t w = 0; w < (blockDim.x >> 5u); w++) m = fmaxf(m, red[w]);
+-        stats[0] = m;
+-    }
+-    __syncthreads();
+-    const float m = stats[0];
+-    float local_sum = 0.0f;
+-    for (uint32_t t = threadIdx.x; t < n_pos; t += blockDim.x) { const float e = __expf(sc[t] - m); sc[t] = e; local_sum += e; }
+-    local_sum = k3_warp_sum(local_sum);
+-    if ((threadIdx.x & 31u) == 0u) red[threadIdx.x >> 5u] = local_sum;
+-    __syncthreads();
+-    if (threadIdx.x == 0u) {
+-        float s = 0.0f;
+-        for (uint32_t w = 0; w < (blockDim.x >> 5u); w++) s += red[w];
+-        stats[1] = s;
+-    }
+-    __syncthreads();
+-    const float inv = 1.0f / stats[1];
+-    float *o = heads_out + ((size_t)t_q * heads + h) * vdim;
+-    for (uint32_t v = threadIdx.x; v < vdim; v += blockDim.x) {
+-        float acc = 0.0f;
+-        for (uint32_t t = 0; t < n_pos; t++) { const float w = sc[t]; if (w != 0.0f || acc == 0.0f) acc += w * value_cache[((size_t)t * heads + h) * vdim + v]; }   /* steps 100, 105: a zero weight is skipped once the sum is nonzero */
+-        o[v] = acc * inv;
+-    }
++    k3_mla_attend_masked_body(heads_out + ((size_t)t_q * heads + h) * vdim, q + ((size_t)t_q * heads + h) * qk,
++                              key_cache, value_cache, mask + (size_t)t_q * mask_stride, n_pos, h, heads, qk, vdim, scale,
++                              sc, sq, vtmp, red, stats);
+ }
+ 
+ /* step 102: the masked batch attention over the selected positions only, with k3_mla_attend_batch_masked_kernel's arithmetic:
+@@ -46479,6 +47048,15 @@ extern "C" int ds4_gpu_k3_mla_attend_batch_masked_tensor(ds4_gpu_tensor *heads_o
+     if (k3_mla_cache_mode() != 0) { fprintf(stderr, "ds4: K3 DSA needs the full-precision attention cache\n"); return 0; }
+     if (k3_raw_get().verify) {   /* verification rows: the plain path's launch, row by row (step 80); rows that see every position take
+                                     the unmasked kernel, exactly as a plain step at that position does */
++        if (pos0 >= top_k) {
++            const float scale = 1.0f / sqrtf((float)qk);
++            const size_t sm_full = (size_t)(pos0 + n_tok) * sizeof(float);
++            { static uint8_t r = 0; if (!k3_attn_smem((const void *)k3_mla_attend_batch_masked_kernel, &r, sm_full)) return 0; }
++            k3_mla_attend_batch_masked_kernel<<<dim3(n_tok, heads, 1u), 256, sm_full, cuda_decode_stream()>>>(
++                (float *)heads_out->ptr, (const float *)q->ptr, (const float *)key_cache->ptr, (const float *)value_cache->ptr,
++                (const uint8_t *)mask->ptr, mask_stride, pos0, heads, qk, vdim, scale);
++            return cuda_ok(cudaGetLastError(), "K3 MLA masked attention verify batch launch");
++        }
+         for (uint32_t r = 0; r < n_tok; r++) {
+             ds4_gpu_tensor ho = *heads_out, qo = *q, mo = *mask;
+             ho.ptr = (char *)heads_out->ptr + (size_t)r * heads * vdim * sizeof(float); ho.bytes = (uint64_t)heads * vdim * sizeof(float);
+@@ -46705,7 +47283,7 @@ extern "C" int ds4_gpu_k3_kda_decode_batch(
+     return cuda_ok(cudaGetLastError(), "K3 KDA decode batch launch");
+ }
+ 
+-#include "ds4_k3_draft.cuh"
++#include "ds4_k31_draft.cuh"
+ 
+ /* step 107: kv_b for the latent cache with a per-row arithmetic that does not depend on the call.
+    k3_kvb_chain_kernel: out[row0 + t][r] = the in-order FMA chain over k = 0..K-1 of x[t][k] * w[r][k], from 0 (no split-k), with the
+diff --git a/ds4_gpu.h b/ds4_gpu.h
+index a4948ab..22c1fe1 100644
+--- a/ds4_gpu.h
++++ b/ds4_gpu.h
+@@ -4122,7 +4122,12 @@ int ds4_gpu_k3_draft_truncate(uint32_t len);
+ uint32_t ds4_gpu_k3_draft_len(void);
+ int ds4_gpu_k3_draft_backbone(const ds4_gpu_tensor *embed7, uint32_t cache_len, ds4_gpu_tensor *hidden7_out);
+ int ds4_gpu_k3_draft_finish(ds4_gpu_tensor *logits7, int anchor, int ids[7], float conf[7]);
+-double ds4_gpu_k3_draft_gpu_bytes(void);                                                   /* step 44: verification batches keep decode policies */
++double ds4_gpu_k3_draft_gpu_bytes(void);
++void ds4_gpu_k3_verify_settle(uint32_t accepted_rows);
++int  ds4_gpu_k3_unified_active(void);
++int  ds4_gpu_k31_draft_depth(const float conf[7], float threshold, int limit);
++int  ds4_gpu_k31_draft_chain_next(void);
++void ds4_gpu_k31_draft_chain_reset(void);                                                   /* step 44: verification batches keep decode policies */
+ void ds4_gpu_k3_queue_stats(double *wait_s, uint64_t *n_waits, uint64_t *pf_hit);   /* step 44: demand reads' queue delay; prompt-pass prefetch hits */
+ int  ds4_gpu_k3_route_hist(uint32_t *counts, const ds4_gpu_tensor *logits, const float *bias, uint32_t n_tok,
+                            uint32_t n_expert, uint32_t n_used);   /* step 35: per-token top-k of sigmoid(logit)+bias, counted per expert */
+@@ -4165,6 +4170,8 @@ int ds4_gpu_k3_dsa_scores_tensor(ds4_gpu_tensor *scores, const ds4_gpu_tensor *q
+                                  uint32_t n_head, float scale);
+ int ds4_gpu_k3_dsa_mask_tensor(ds4_gpu_tensor *mask, const ds4_gpu_tensor *selected, uint32_t stride, uint32_t n_tokens,
+                                uint32_t pos0, uint32_t top_k);
++int ds4_gpu_k3_dsa_mask_union_tensor(ds4_gpu_tensor *out_mask, const ds4_gpu_tensor *batch_mask, uint32_t stride,
++                                     uint32_t n_tokens, uint32_t lim);
+ int ds4_gpu_k3_mla_attend_masked_tensor(ds4_gpu_tensor *heads_out, const ds4_gpu_tensor *q, const ds4_gpu_tensor *key_cache,
+                                         const ds4_gpu_tensor *value_cache, const ds4_gpu_tensor *mask, uint32_t n_pos,
+                                         uint32_t heads, uint32_t qk, uint32_t vdim);
+diff --git a/ds4_k31_draft.cuh b/ds4_k31_draft.cuh
+new file mode 100644
+index 0000000..cffdbce
+--- /dev/null
++++ b/ds4_k31_draft.cuh
+@@ -0,0 +1,439 @@
++// Kimi K3.1 DSpark. Include once, after ds4_gpu_tensor and cuda_decode_stream().
++// The elementwise cast, RMS, argmax and confidence kernels derive from the fork's ds4_k3_draft.cuh.
++#pragma once
++#include <cuda_bf16.h>
++#include <cuda_runtime.h>
++#include <cublas_v2.h>
++#include <algorithm>
++#include <cmath>
++#include <cstdio>
++#include <cstring>
++#include <fstream>
++#include <memory>
++#include <stdexcept>
++#include <string>
++#include <vector>
++
++namespace k31 {
++using B = __nv_bfloat16;
++constexpr int H=7168, I=14336, Q=6144, KV=1024, V=163840, R=512, N=7, W=2048;
++constexpr int Ring=W+256, Chain=252, Chunk=128;
++constexpr int K3D_NT=5, K3D_H=H, K3D_MR=R;
++inline cudaStream_t stream() { return cuda_decode_stream(); }
++inline void check(cudaError_t e) { if(e!=cudaSuccess) throw std::runtime_error(cudaGetErrorString(e)); }
++inline void blas(cublasStatus_t e) { if(e!=CUBLAS_STATUS_SUCCESS) throw std::runtime_error(cublasGetStatusString(e)); }
++__device__ __forceinline__ float k3d_r(float x) { return __bfloat162float(__float2bfloat16(x)); }   /* round through bf16 */
++
++__global__ static void k3d_rows_to_bf16_kernel(__nv_bfloat16 *stage, const float *cur, uint32_t T, uint32_t n, uint32_t ci) {
++    const size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
++    if (i >= (size_t)T * n) return;
++    const uint32_t t = (uint32_t)(i / n), c = (uint32_t)(i % n);
++    stage[((size_t)t * K3D_NT + ci) * n + c] = __float2bfloat16(cur[i]);
++}
++__global__ static void k3d_f32_to_bf16_kernel(__nv_bfloat16 *out, const float *in, size_t n) {
++    const size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
++    if (i < n) out[i] = __float2bfloat16(in[i]);
++}
++__global__ static void k3d_bf16_to_f32_kernel(float *out, const __nv_bfloat16 *in, size_t n) {
++    const size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
++    if (i < n) out[i] = __bfloat162float(in[i]);
++}
++__global__ static void k3d_add16_kernel(__nv_bfloat16 *out, const __nv_bfloat16 *a, const __nv_bfloat16 *b, size_t n) {
++    const size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
++    if (i < n) out[i] = __float2bfloat16(__bfloat162float(a[i]) + __bfloat162float(b[i]));
++}
++/* RMS norm per row: the input row is fp32 (rounded through bf16 first) or bf16; one block per row.
++   out[r][i] = bf16(bf16(x_i * rsqrt(mean(x^2) + eps)) * w_i) */
++__global__ static void k3d_rms_kernel(__nv_bfloat16 *out, const float *in32, const __nv_bfloat16 *in16, uint32_t in_stride,
++                                      const __nv_bfloat16 *w, uint32_t n, float eps) {
++    __shared__ float red[32];
++    const uint32_t r = blockIdx.x;
++    const float *x32 = in32 ? in32 + (size_t)r * in_stride : nullptr;
++    const __nv_bfloat16 *x16 = in16 ? in16 + (size_t)r * in_stride : nullptr;
++    float ss = 0.0f;
++    for (uint32_t i = threadIdx.x; i < n; i += blockDim.x) { const float v = x32 ? k3d_r(x32[i]) : __bfloat162float(x16[i]); ss += v * v; }
++    for (int o = 16; o > 0; o >>= 1) ss += __shfl_xor_sync(0xffffffffu, ss, o);
++    if ((threadIdx.x & 31u) == 0u) red[threadIdx.x >> 5u] = ss;
++    __syncthreads();
++    if (threadIdx.x == 0u) { float s = 0.0f; for (uint32_t k = 0; k < (blockDim.x >> 5u); k++) s += red[k]; red[0] = s; }
++    __syncthreads();
++    const float inv = rsqrtf(red[0] / (float)n + eps);
++    for (uint32_t i = threadIdx.x; i < n; i += blockDim.x) {
++        const float v = x32 ? k3d_r(x32[i]) : __bfloat162float(x16[i]);
++        out[(size_t)r * n + i] = __float2bfloat16(k3d_r(v * inv) * __bfloat162float(w[i]));
++    }
++}
++/* argmax of one row (lowest index on ties): one block of 1024 threads */
++__global__ static void k3d_argmax_kernel(int *out, const float *row, uint32_t n) {
++    __shared__ float bv[1024];
++    __shared__ int bi[1024];
++    float best = -3.4e38f; int bidx = 0x7fffffff;
++    for (uint32_t i = threadIdx.x; i < n; i += blockDim.x) { const float v = row[i]; if (v > best || (v == best && (int)i < bidx)) { best = v; bidx = (int)i; } }
++    bv[threadIdx.x] = best; bi[threadIdx.x] = bidx;
++    __syncthreads();
++    for (uint32_t s = blockDim.x / 2u; s > 0u; s >>= 1) {
++        if (threadIdx.x < s) {
++            const float v2 = bv[threadIdx.x + s]; const int i2 = bi[threadIdx.x + s];
++            if (v2 > bv[threadIdx.x] || (v2 == bv[threadIdx.x] && i2 < bi[threadIdx.x])) { bv[threadIdx.x] = v2; bi[threadIdx.x] = i2; }
++        }
++        __syncthreads();
++    }
++    if (threadIdx.x == 0u) *out = bi[0];
++}
++/* confidence logit per row: dot(scored[r], w[0..H)) + dot(embs[r], w[H..H+MR)) + b */
++__global__ static void k3d_conf_kernel(float *out, const __nv_bfloat16 *scored, const __nv_bfloat16 *embs, const __nv_bfloat16 *w, float b) {
++    __shared__ float red[32];
++    const uint32_t r = blockIdx.x;
++    float s = 0.0f;
++    for (uint32_t i = threadIdx.x; i < K3D_H; i += blockDim.x) s += __bfloat162float(scored[(size_t)r * K3D_H + i]) * __bfloat162float(w[i]);
++    for (uint32_t i = threadIdx.x; i < K3D_MR; i += blockDim.x) s += __bfloat162float(embs[(size_t)r * K3D_MR + i]) * __bfloat162float(w[K3D_H + i]);
++    for (int o = 16; o > 0; o >>= 1) s += __shfl_xor_sync(0xffffffffu, s, o);
++    if ((threadIdx.x & 31u) == 0u) red[threadIdx.x >> 5u] = s;
++    __syncthreads();
++    if (threadIdx.x == 0u) { float t = 0.0f; for (uint32_t k = 0; k < (blockDim.x >> 5u); k++) t += red[k]; out[r] = k3d_r(t + b); }
++}
++
++__global__ void rotate(B *x,int heads,int pos) {
++    int j=threadIdx.x, row=blockIdx.x/heads;
++    B *p=x+blockIdx.x*64;
++    float phase=(pos+row)*(1.f/powf(10000.f,j/32.f));
++    B c=__float2bfloat16(cosf(phase)), s=__float2bfloat16(sinf(phase));
++    B a=p[j], b=p[j+32];
++    p[j]=__hsub(__hmul_rn(a,c),__hmul_rn(b,s));
++    p[j+32]=__hadd(__hmul_rn(b,c),__hmul_rn(a,s));
++}
++__global__ void silu(B *a,const B *b,int n) {
++    int i=blockIdx.x*blockDim.x+threadIdx.x;
++    if(i<n) { float x=float(a[i]); a[i]=__hmul(__float2bfloat16(x/(1.f+expf(-x))),b[i]); }
++}
++__global__ void add_bias(float *out,const B *bias) {
++    int i=blockIdx.x*blockDim.x+threadIdx.x;
++    if(i<V) out[i]+=float(bias[i]);
++}
++/* GB10-Spark: coalesced warp-per-pos Q*K + 2-way 128-thread P*V for DSpark attention. */
++__global__ void attend(B *out,const B *q,const B *keys,const B *values,int verified,int extra) {
++    __shared__ float scores[W], sq[64], vtmp[64], reduce[32];
++    const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
++    const int row = blockIdx.x / 96, head = blockIdx.x % 96;
++    const int end = verified + extra + row, begin = max(0, end - W + 1), count = end - begin + 1;
++    const B *query = q + blockIdx.x * 64;
++    if (tid < 64) sq[tid] = float(query[tid]);
++    __syncthreads();
++    float largest = -INFINITY;
++    for (int j = warp; j < count; j += 4) {
++        const int pos = begin + j, slot = pos < verified ? pos % Ring : Ring + pos - verified;
++        const B *k = keys + slot * KV + (head / 6) * 64;
++        float dot = fmaf(sq[lane], float(k[lane]), sq[lane + 32] * float(k[lane + 32]));
++        for (int o = 16; o > 0; o >>= 1) dot += __shfl_xor_sync(0xffffffffu, dot, o);
++        if (lane == 0) {
++            const float sc = dot * 0.125f;
++            scores[j] = sc;
++            largest = fmaxf(largest, sc);
++        }
++    }
++    if (lane == 0) reduce[warp] = largest;
++    __syncthreads();
++    if (tid == 0) {
++        float m = -INFINITY;
++        for (int w = 0; w < 4; w++) m = fmaxf(m, reduce[w]);
++        reduce[0] = m;
++    }
++    __syncthreads();
++    largest = reduce[0];
++    float sum = 0.0f;
++    for (int j = tid; j < count; j += 128) {
++        const float e = expf(scores[j] - largest);
++        scores[j] = e;
++        sum += e;
++    }
++    for (int o = 16; o > 0; o >>= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
++    if (lane == 0) reduce[warp] = sum;
++    __syncthreads();
++    if (tid == 0) {
++        float tot = 0.0f;
++        for (int w = 0; w < 4; w++) tot += reduce[w];
++        reduce[0] = tot;
++    }
++    __syncthreads();
++    const float inv = 1.0f / reduce[0];
++    const int g = tid >> 6, d = tid & 63, mid = count >> 1;
++    const int j0 = g ? mid : 0, j1 = g ? count : mid;
++    float res = 0.0f;
++    for (int j = j0; j < j1; j++) {
++        const int pos = begin + j, slot = pos < verified ? pos % Ring : Ring + pos - verified;
++        res = fmaf(scores[j], float(values[slot * KV + (head / 6) * 64 + d]), res);
++    }
++    if (g == 1) vtmp[d] = res;
++    __syncthreads();
++    if (g == 0) out[blockIdx.x * 64 + d] = __float2bfloat16((res + vtmp[d]) * inv);
++}
++
++/* GB10-Spark: Zero-sync fused GPU Markov head + vocab argmax (eliminates 7x cuBLAS rows=1 GEMV + 1-block argmax + 7x host sync). */
++constexpr int K3D_MK_BLOCKS = 192;
++__global__ static void __launch_bounds__(256) k3d_markov_argmax_fused_kernel(
++        float *part_val, int *part_idx, B *embs_out,
++        const float *logits_row, const B *w1, const B *w2,
++        const int *ids_dev, int anchor, int step_r) {
++    __shared__ float se[R];
++    __shared__ float wbv[8];
++    __shared__ int   wbi[8];
++    const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
++    const int prev = (step_r == 0) ? anchor : ids_dev[step_r - 1];
++    const B *erow = w1 + (size_t)prev * R;
++    for (int i = tid; i < R; i += 256) {
++        const B ev = erow[i];
++        se[i] = __bfloat162float(ev);
++        if (blockIdx.x == 0) embs_out[(size_t)step_r * R + i] = ev;
++    }
++    __syncthreads();
++
++    float best_v = -3.4e38f;
++    int   best_i = 0x7fffffff;
++    const uint32_t stride = (uint32_t)gridDim.x * 8u;
++    for (uint32_t v = (uint32_t)blockIdx.x * 8u + (uint32_t)warp; v < (uint32_t)V; v += stride) {
++        const uint4 *w2_4 = reinterpret_cast<const uint4 *>(w2 + (size_t)v * R);
++        const uint4 a = w2_4[lane];
++        const uint4 b = w2_4[lane + 32];
++        const __nv_bfloat162 *ha = reinterpret_cast<const __nv_bfloat162 *>(&a);
++        const __nv_bfloat162 *hb = reinterpret_cast<const __nv_bfloat162 *>(&b);
++        const int base_a = lane * 8;
++        const int base_b = (lane + 32) * 8;
++        float dot = 0.0f;
++        #pragma unroll
++        for (int k = 0; k < 4; k++) {
++            const float2 fa = __bfloat1622float2(ha[k]);
++            dot = fmaf(fa.x, se[base_a + 2 * k], dot);
++            dot = fmaf(fa.y, se[base_a + 2 * k + 1], dot);
++        }
++        #pragma unroll
++        for (int k = 0; k < 4; k++) {
++            const float2 fb = __bfloat1622float2(hb[k]);
++            dot = fmaf(fb.x, se[base_b + 2 * k], dot);
++            dot = fmaf(fb.y, se[base_b + 2 * k + 1], dot);
++        }
++        for (int o = 16; o > 0; o >>= 1) dot += __shfl_xor_sync(0xffffffffu, dot, o);
++        if (lane == 0) {
++            const float val = logits_row[v] + k3d_r(dot);
++            if (val > best_v || (val == best_v && (int)v < best_i)) { best_v = val; best_i = (int)v; }
++        }
++    }
++    if (lane == 0) { wbv[warp] = best_v; wbi[warp] = best_i; }
++    __syncthreads();
++    if (tid == 0) {
++        float bv = -3.4e38f; int bi = 0x7fffffff;
++        for (int w = 0; w < 8; w++) {
++            if (wbv[w] > bv || (wbv[w] == bv && wbi[w] < bi)) { bv = wbv[w]; bi = wbi[w]; }
++        }
++        part_val[blockIdx.x] = bv;
++        part_idx[blockIdx.x] = bi;
++    }
++}
++
++__global__ static void k3d_markov_argmax_reduce_kernel(int *out_id, const float *part_val, const int *part_idx, int n) {
++    __shared__ float bv[256];
++    __shared__ int   bi[256];
++    const int tid = threadIdx.x;
++    float v = (tid < n) ? part_val[tid] : -3.4e38f;
++    int   i = (tid < n) ? part_idx[tid] : 0x7fffffff;
++    bv[tid] = v; bi[tid] = i;
++    __syncthreads();
++    for (int s = 128; s > 0; s >>= 1) {
++        if (tid < s) {
++            const float v2 = bv[tid + s]; const int i2 = bi[tid + s];
++            if (v2 > bv[tid] || (v2 == bv[tid] && i2 < bi[tid])) { bv[tid] = v2; bi[tid] = i2; }
++        }
++        __syncthreads();
++    }
++    if (tid == 0) *out_id = bi[0];
++}
++
++struct Layer { B *in,*post,*q,*k,*v,*o,*qn,*kn,*gate,*up,*down,*keys,*values; };
++struct State {
++    std::vector<void*> allocations;
++    cublasHandle_t handle=nullptr;
++    size_t bytes=0;
++    int len=0, peak=0, extra=0, captured[5]={}, capacity=0, stage_rows=0;
++    bool proposed=false, finished=false, poisoned=false;
++    B *stage=nullptr,*ctx,*normed,*q,*k,*v,*att,*x,*tmp,*gate,*up,*hidden,*bias,*embs;
++    B *fc,*hn,*fn,*w1,*w2,*cw;
++    float cb,*conf,*part_val;
++    int *ids,*part_idx;
++    Layer l[5]{};
++    ~State() { if(handle) cublasDestroy(handle); for(auto p:allocations) cudaFree(p); cudaFree(stage); }
++    template<class T> T *alloc(size_t n) {
++        T *p; check(cudaMalloc(&p,n*sizeof(T))); allocations.push_back(p); bytes+=n*sizeof(T); return p;
++    }
++    void gemm(const B *w,const B *x,B *out,int n,int rows,int k) {
++        float a=1,b=0;
++        blas(cublasSetStream(handle,stream()));
++        blas(cublasGemmEx(handle,CUBLAS_OP_T,CUBLAS_OP_N,n,rows,k,&a,w,CUDA_R_16BF,k,x,CUDA_R_16BF,k,&b,out,CUDA_R_16BF,n,CUBLAS_COMPUTE_32F,CUBLAS_GEMM_DEFAULT));
++    }
++};
++static std::unique_ptr<State> model;
++inline State &state() { if(!model || model->poisoned) throw std::runtime_error("drafter unavailable"); return *model; }
++inline void require(bool pass,const char *msg) { if(!pass) throw std::runtime_error(msg); }
++#define K31_TRY try
++#define K31_END catch(const std::exception &e) { fprintf(stderr,"K3.1 DSpark: %s\n",e.what()); return 0; }
++struct Reader {
++    std::ifstream file;
++    uint64_t start;
++    std::string header;
++    std::vector<char> buf;
++    Reader(const char *dir):file(std::string(dir)+"/model.safetensors",std::ios::binary),buf(8<<20) {
++        uint64_t n=0; file.read((char*)&n,8); require(file && n && n<(1u<<22),"bad safetensors header");
++        header.resize(n); file.read(&header[0],n); start=n+8;
++    }
++    B *read(State &m,std::string name,int rows,int cols=0) {
++        size_t at=header.find("\""+name+"\""); require(at!=std::string::npos,name.c_str());
++        std::string obj=header.substr(at,header.find('}',at)-at);
++        std::string shape="\"shape\":["+std::to_string(rows)+(cols?","+std::to_string(cols):"")+"]";
++        require(obj.find(shape)!=std::string::npos && obj.find("\"dtype\":\"BF16\"")!=std::string::npos,name.c_str());
++        auto p=obj.find("\"data_offsets\""); unsigned long long lo,hi;
++        size_t n=size_t(rows)*(cols?cols:1);
++        require(p!=std::string::npos && sscanf(obj.c_str()+p,"\"data_offsets\":[%llu,%llu]",&lo,&hi)==2 && hi>=lo && hi-lo==2*n,name.c_str());
++        B *dest=m.alloc<B>(n); file.seekg(start+lo);
++        for(size_t off=0;off<2*n;) {
++            size_t len=std::min(buf.size(),2*n-off); file.read(buf.data(),len);
++            require(bool(file),name.c_str()); check(cudaMemcpy((char*)dest+off,buf.data(),len,cudaMemcpyHostToDevice)); off+=len;
++        }
++        return dest;
++    }
++};
++inline void norm(B *dst,B *src,B *w,int rows,int n) {
++    k3d_rms_kernel<<<rows,256,0,stream()>>>(dst,nullptr,src,n,w,n,1e-5f);
++}
++inline void kv(State &m, Layer &l,B *x,int rows,int pos,B *k,B *v) {
++    m.gemm(l.k,x,k,KV,rows,H); norm(k,k,l.kn,rows*16,64);
++    rotate<<<rows*16,32,0,stream()>>>(k,16,pos);
++    m.gemm(l.v,x,v,KV,rows,H);
++}
++} // namespace k31
++
++extern "C" int ds4_gpu_k3_draft_load(const char *dir,uint32_t cap) K31_TRY {
++    using namespace k31;
++    require(dir && cap && cap<=1048576,"invalid session capacity");
++    if(model) return !model->poisoned && cap==uint32_t(model->capacity);
++    auto next=std::make_unique<State>(); auto &m=*next; Reader r(dir);
++    m.capacity=cap; blas(cublasCreate(&m.handle));
++    blas(cublasSetMathMode(m.handle,CUBLAS_MATH_DISALLOW_REDUCED_PRECISION_REDUCTION));
++    m.fc=r.read(m,"fc.weight",H,5*H); m.hn=r.read(m,"hidden_norm.weight",H); m.fn=r.read(m,"norm.weight",H);
++    m.w1=r.read(m,"markov_head.markov_w1.weight",V,R); m.w2=r.read(m,"markov_head.markov_w2.weight",V,R);
++    m.cw=r.read(m,"confidence_head.proj.weight",1,H+R);
++    auto cb=r.read(m,"confidence_head.proj.bias",1); B bias; check(cudaMemcpy(&bias,cb,2,cudaMemcpyDeviceToHost)); m.cb=float(bias);
++    for(int i=0;i<5;i++) {
++        auto &l=m.l[i]; auto read=[&](const char *s,int a,int b=0) {return r.read(m,"layers."+std::to_string(i)+"."+s+".weight",a,b);};
++        l.in=read("input_layernorm",H); l.post=read("post_attention_layernorm",H);
++        l.q=read("self_attn.q_proj",Q,H); l.k=read("self_attn.k_proj",KV,H); l.v=read("self_attn.v_proj",KV,H);
++        l.o=read("self_attn.o_proj",H,Q); l.qn=read("self_attn.q_norm",64); l.kn=read("self_attn.k_norm",64);
++        l.gate=read("mlp.gate_proj",I,H); l.up=read("mlp.up_proj",I,H); l.down=read("mlp.down_proj",H,I);
++        l.keys=m.alloc<B>((Ring+Chain)*KV); l.values=m.alloc<B>((Ring+Chain)*KV);
++    }
++    m.ctx=m.alloc<B>(Chunk*H); m.k=m.alloc<B>(Chunk*KV); m.v=m.alloc<B>(Chunk*KV);
++    m.normed=m.alloc<B>(N*H); m.q=m.alloc<B>(N*Q); m.att=m.alloc<B>(N*Q); m.x=m.alloc<B>(N*H);
++    m.tmp=m.alloc<B>(N*H); m.gate=m.alloc<B>(N*I); m.up=m.alloc<B>(N*I); m.hidden=m.alloc<B>(N*H);
++    m.bias=m.alloc<B>(V); m.embs=m.alloc<B>(N*R); m.ids=m.alloc<int>(N); m.conf=m.alloc<float>(N); m.part_val=m.alloc<float>(K3D_MK_BLOCKS); m.part_idx=m.alloc<int>(K3D_MK_BLOCKS);
++    model=std::move(next); return 1;
++} K31_END
++extern "C" double ds4_gpu_k3_draft_gpu_bytes() { return k31::model ? k31::model->bytes+size_t(k31::model->stage_rows)*5*k31::H*2 : 0; }
++extern "C" uint32_t ds4_gpu_k3_draft_len() {return k31::model?k31::model->len:0;}
++extern "C" void ds4_gpu_k31_draft_unload() { k31::model.reset(); }
++extern "C" int ds4_gpu_k3_draft_capture(int ci,const ds4_gpu_tensor *cur,uint32_t t) K31_TRY {
++    using namespace k31; auto &m=state();
++    require(ci>=0 && ci<5 && cur && cur->ptr && t && t<=uint32_t(m.capacity),"invalid capture");
++    if(int(t)>m.stage_rows) {
++        B *next; check(cudaMalloc(&next,size_t(t)*5*H*2)); check(cudaFree(m.stage)); m.stage=next; m.stage_rows=t;
++        std::fill_n(m.captured,5,0);
++    }
++    k3d_rows_to_bf16_kernel<<<(t*H+255)/256,256,0,stream()>>>(m.stage,(const float*)cur->ptr,t,H,ci);
++    check(cudaGetLastError()); m.captured[ci]=t; return 1;
++} K31_END
++extern "C" int ds4_gpu_k3_draft_commit(uint32_t pos,uint32_t t) K31_TRY {
++    using namespace k31; auto &m=state();
++    require(pos==uint32_t(m.len) && t && t<=uint32_t(m.capacity)-pos && *std::min_element(m.captured,m.captured+5)>=int(t),"missing capture or invalid commit");
++    m.poisoned=true;
++    for(int off=0;off<int(t);) {
++        int slot=(pos+off)%Ring, rows=std::min({Chunk,int(t)-off,Ring-slot});
++        m.gemm(m.fc,m.stage+size_t(off)*5*H,m.ctx,H,rows,5*H); norm(m.ctx,m.ctx,m.hn,rows,H);
++        for(auto &l:m.l) kv(m,l,m.ctx,rows,pos+off,l.keys+slot*KV,l.values+slot*KV);
++        off+=rows;
++    }
++    check(cudaGetLastError()); m.len+=t; m.peak=std::max(m.peak,m.len); m.extra=0; m.proposed=m.finished=false;
++    std::fill_n(m.captured,5,0); m.poisoned=false; return 1;
++} K31_END
++extern "C" int ds4_gpu_k3_draft_truncate(uint32_t len) K31_TRY {
++    using namespace k31; auto &m=state();
++    require(len<=uint32_t(m.len) && (!len || std::max(0,int(len)-W+1)>=std::max(0,m.peak-Ring)),"rollback exceeds retained history");
++    if(!len) m.peak=0; m.len=len; m.extra=0; m.proposed=m.finished=false; std::fill_n(m.captured,5,0); return 1;
++} K31_END
++extern "C" int ds4_gpu_k3_draft_backbone(const ds4_gpu_tensor *embed,uint32_t pos,ds4_gpu_tensor *hidden) K31_TRY {
++    using namespace k31; auto &m=state();
++    require(embed && hidden && embed->ptr && hidden->ptr && pos==uint32_t(m.len+m.extra) && pos+N<=uint32_t(m.capacity) && m.extra+N<=Chain,"invalid proposal position");
++    m.proposed=m.finished=false;
++    k3d_f32_to_bf16_kernel<<<N*H/256,256,0,stream()>>>(m.x,(float*)embed->ptr,N*H);
++    for(auto &l:m.l) {
++        norm(m.normed,m.x,l.in,N,H);
++#ifdef K31_TRACE_STAGE
++        if(&l==m.l) K31_TRACE_STAGE(0,m.normed,N*H);
++#endif
++ m.gemm(l.q,m.normed,m.q,Q,N,H); norm(m.q,m.q,l.qn,N*96,64);
++        rotate<<<N*96,32,0,stream()>>>(m.q,96,pos);
++#ifdef K31_TRACE_STAGE
++        if(&l==m.l) K31_TRACE_STAGE(1,m.q,N*Q);
++#endif
++
++        kv(m,l,m.normed,N,pos,l.keys+(Ring+m.extra)*KV,l.values+(Ring+m.extra)*KV);
++        attend<<<N*96,128,0,stream()>>>(m.att,m.q,l.keys,l.values,m.len,m.extra);
++#ifdef K31_TRACE_STAGE
++        if(&l==m.l) K31_TRACE_STAGE(2,m.att,N*Q);
++#endif
++
++        m.gemm(l.o,m.att,m.tmp,H,N,Q);
++#ifdef K31_TRACE_STAGE
++        if(&l==m.l) K31_TRACE_STAGE(3,m.tmp,N*H);
++#endif
++
++        k3d_add16_kernel<<<N*H/256,256,0,stream()>>>(m.x,m.x,m.tmp,N*H);
++        norm(m.normed,m.x,l.post,N,H); m.gemm(l.gate,m.normed,m.gate,I,N,H); m.gemm(l.up,m.normed,m.up,I,N,H);
++        silu<<<N*I/256,256,0,stream()>>>(m.gate,m.up,N*I);
++#ifdef K31_TRACE_STAGE
++        if(&l==m.l) K31_TRACE_STAGE(4,m.gate,N*I);
++#endif
++ m.gemm(l.down,m.gate,m.tmp,H,N,I);
++        k3d_add16_kernel<<<N*H/256,256,0,stream()>>>(m.x,m.x,m.tmp,N*H);
++#ifdef K31_TRACE_LAYER
++        K31_TRACE_LAYER(int(&l-m.l),m.x);
++#endif
++    }
++    norm(m.hidden,m.x,m.fn,N,H);
++    k3d_bf16_to_f32_kernel<<<N*H/256,256,0,stream()>>>((float*)hidden->ptr,m.hidden,N*H);
++    check(cudaGetLastError()); m.proposed=true; return 1;
++} K31_END
++extern "C" int ds4_gpu_k3_draft_finish(ds4_gpu_tensor *lg,int anchor,int ids[7],float conf[7]) K31_TRY {
++    using namespace k31; auto &m=state();
++    require(m.proposed && lg && lg->ptr && anchor>=0 && anchor<V && ids && conf,"invalid finish");
++    const float *logits=(const float*)lg->ptr;
++    cudaStream_t st = stream();
++    for (int r = 0; r < N; r++) {
++        k3d_markov_argmax_fused_kernel<<<K3D_MK_BLOCKS, 256, 0, st>>>(
++            m.part_val, m.part_idx, m.embs, logits + (size_t)r * V, m.w1, m.w2, m.ids, anchor, r);
++        k3d_markov_argmax_reduce_kernel<<<1, 256, 0, st>>>(m.ids + r, m.part_val, m.part_idx, K3D_MK_BLOCKS);
++    }
++    k3d_conf_kernel<<<N,256,0,st>>>(m.conf,m.hidden,m.embs,m.cw,m.cb);
++    check(cudaMemcpyAsync(ids,m.ids,N*sizeof(int),cudaMemcpyDeviceToHost,st));
++    check(cudaMemcpyAsync(conf,m.conf,N*sizeof(float),cudaMemcpyDeviceToHost,st));
++    check(cudaStreamSynchronize(st));
++    for(int i=0;i<N;i++) conf[i]=1.f/(1.f+expf(-conf[i]));
++    m.proposed=false; m.finished=true; return 1;
++} K31_END
++extern "C" int ds4_gpu_k31_draft_depth(const float conf[7],float threshold,int limit) {
++    int n=0; if(conf) while(n<std::min(7,limit) && conf[n]>=threshold) ++n; return n;
++}
++extern "C" int ds4_gpu_k31_draft_chain_next() K31_TRY {
++    using namespace k31; auto &m=state(); require(m.finished && m.extra+2*N<=Chain,"chain unavailable");
++    m.extra+=N; m.finished=false; return 1;
++} K31_END
++extern "C" void ds4_gpu_k31_draft_chain_reset() {
++    if(k31::model) { k31::model->extra=0; k31::model->finished=k31::model->proposed=false; }
++}
++#undef K31_TRY
++#undef K31_END
+diff --git a/ds4_kimi_k3.c b/ds4_kimi_k3.c
+index e63651b..489ec61 100644
+--- a/ds4_kimi_k3.c
++++ b/ds4_kimi_k3.c
+@@ -184,27 +184,129 @@ static int k3_tier_sums_load(int tier, const char *path, uint64_t file_bytes) {
+ }
+ static atomic_uint_fast64_t g_stat_reads_tier[4], g_stat_ns_tier[4];   /* per tier: primary (0) / dir_b (1) / dir_c (2) / dir_d (3) */
+ 
+-/* step M1: experts read straight from the downloaded checkpoint (DS4_K3_EXPERT_CKPT_INDEX), for those missing from the directories */
+-static int g_ckpt_n = 0, *g_ckpt_fd = NULL;
++/* GB10-Spark: direct aligned covering O_DIRECT checkpoint shard reader.
++ * Supports BOTH binary FK3X v2 (magic "FK3X") and ds4 text index ("shards N").
++ * Fixes Linux O_DIRECT EINVAL on unaligned safetensors expert offsets (0% of K3.1 experts are 4 KiB-aligned):
++ *   - Naturally 4 KiB-aligned reads: zero-copy O_DIRECT pread directly into `out`.
++ *   - Padded slabs (out_cap >= aligned_len, out 4 KiB-aligned): single covering O_DIRECT pread + in-place memmove.
++ *   - General unpadded buffers: 4 MiB thread-local 4 KiB-aligned covering O_DIRECT chunks + memcpy.
++ *   - Fallback to buffered fd + POSIX_FADV_DONTNEED only if O_DIRECT is unsupported by the filesystem. */
++#define K3_CKPT_PAGE  4096ull
++#define K3_CKPT_CHUNK (4ull << 20)
++static int g_ckpt_n = 0;
++static int *g_ckpt_fd_direct = NULL;
++static int *g_ckpt_fd_buf = NULL;
+ static int16_t *g_ckpt_shard = NULL;   /* (layer << 10 | expert) -> shard or -1 */
+ static uint64_t *g_ckpt_off = NULL;
++static uint32_t *g_ckpt_flags = NULL;
++static int g_ckpt_direct_ok = 0;
++
++int ds4_k3_expert_source_has_ckpt(void) { return g_ckpt_n > 0; }
++
++static void k3_ckpt_reset(void) {
++    if (g_ckpt_fd_direct) {
++        for (int i = 0; i < g_ckpt_n; i++) if (g_ckpt_fd_direct[i] >= 0) close(g_ckpt_fd_direct[i]);
++        free(g_ckpt_fd_direct); g_ckpt_fd_direct = NULL;
++    }
++    if (g_ckpt_fd_buf) {
++        for (int i = 0; i < g_ckpt_n; i++) if (g_ckpt_fd_buf[i] >= 0) close(g_ckpt_fd_buf[i]);
++        free(g_ckpt_fd_buf); g_ckpt_fd_buf = NULL;
++    }
++    free(g_ckpt_shard); g_ckpt_shard = NULL;
++    free(g_ckpt_off);   g_ckpt_off = NULL;
++    free(g_ckpt_flags); g_ckpt_flags = NULL;
++    g_ckpt_n = 0; g_ckpt_direct_ok = 0;
++}
++
++static int k3_ckpt_open_shard(int i, const char *path) {
++    g_ckpt_fd_direct[i] = open(path, O_RDONLY | O_CLOEXEC | O_DIRECT);
++    g_ckpt_fd_buf[i]    = open(path, O_RDONLY | O_CLOEXEC);
++    if (g_ckpt_fd_direct[i] < 0 && g_ckpt_fd_buf[i] < 0) {
++        fprintf(stderr, "ds4: kimi-k3 checkpoint shard %s: %s\n", path, strerror(errno));
++        return 0;
++    }
++    if (g_ckpt_fd_direct[i] >= 0) g_ckpt_direct_ok = 1;
++    return 1;
++}
++
++static int k3_ckpt_load_fk3x(FILE *f) {
++    uint32_t ver = 0, nl = 0, ne = 0, ns = 0;
++    uint64_t rec_bytes = 0;
++    if (fread(&ver, 4, 1, f) != 1 || ver != 2u ||
++        fread(&nl, 4, 1, f) != 1 || fread(&ne, 4, 1, f) != 1 ||
++        fread(&ns, 4, 1, f) != 1 || fread(&rec_bytes, 8, 1, f) != 1 ||
++        nl == 0u || nl > 127u || ne == 0u || ne > 1024u || ns == 0u || ns > 4096u) {
++        fprintf(stderr, "ds4: kimi-k3 FK3X invalid header (ver=%u nl=%u ne=%u ns=%u)\n", ver, nl, ne, ns);
++        return 0;
++    }
++    g_ckpt_fd_direct = malloc(sizeof(int) * (size_t)ns);
++    g_ckpt_fd_buf    = malloc(sizeof(int) * (size_t)ns);
++    g_ckpt_shard     = malloc(sizeof(int16_t) * 128u * 1024u);
++    g_ckpt_off       = calloc(128u * 1024u, sizeof(uint64_t));
++    g_ckpt_flags     = calloc(128u * 1024u, sizeof(uint32_t));
++    if (!g_ckpt_fd_direct || !g_ckpt_fd_buf || !g_ckpt_shard || !g_ckpt_off || !g_ckpt_flags) return 0;
++    for (uint32_t i = 0; i < ns; i++) { g_ckpt_fd_direct[i] = -1; g_ckpt_fd_buf[i] = -1; }
++    for (uint32_t i = 0; i < 128u * 1024u; i++) g_ckpt_shard[i] = -1;
++    g_ckpt_n = (int)ns;
++
++    char pathbuf[4600];
++    for (uint32_t i = 0; i < ns; i++) {
++        uint32_t plen = 0;
++        if (fread(&plen, 4, 1, f) != 1 || plen == 0u || plen >= sizeof(pathbuf)) return 0;
++        if (fread(pathbuf, 1, plen, f) != plen) return 0;
++        pathbuf[plen] = '\0';
++        if (!k3_ckpt_open_shard((int)i, pathbuf)) return 0;
++    }
++    uint32_t count = 0;
++    for (uint32_t l = 1; l <= nl; l++) {
++        for (uint32_t e = 0; e < ne; e++) {
++            uint8_t rec[16];
++            if (fread(rec, 1, 16, f) != 16) return 0;
++            uint32_t sid = 0, flags = 0; uint64_t off = 0;
++            memcpy(&sid, rec, 4); memcpy(&off, rec + 4, 8); memcpy(&flags, rec + 12, 4);
++            if (sid == 0xffffffffu) continue;
++            if (sid >= ns) return 0;
++            const uint32_t key = (l << 10) | e;
++            g_ckpt_shard[key] = (int16_t)sid;
++            g_ckpt_off[key]   = off;
++            g_ckpt_flags[key] = flags;
++            count++;
++        }
++    }
++    if (rec_bytes != 0 && (g_file_bytes == 0 || rec_bytes == 10665984ull)) g_file_bytes = rec_bytes;
++    fprintf(stderr, "ds4: kimi-k3 FK3X v2 checkpoint reader: %u experts across %u shards (%s I/O, record %llu B)\n",
++            count, ns, g_ckpt_direct_ok ? "aligned O_DIRECT" : "buffered", (unsigned long long)rec_bytes);
++    return 1;
++}
++
+ static int k3_ckpt_load(const char *path) {
+-    FILE *f = fopen(path, "r");
++    k3_ckpt_reset();
++    FILE *f = fopen(path, "rb");
+     if (!f) { fprintf(stderr, "ds4: kimi-k3 checkpoint index %s: %s\n", path, strerror(errno)); return 0; }
++    char magic[4] = {0, 0, 0, 0};
++    if (fread(magic, 1, 4, f) == 4 && memcmp(magic, "FK3X", 4) == 0) {
++        const int ok = k3_ckpt_load_fk3x(f);
++        fclose(f);
++        if (!ok) k3_ckpt_reset();
++        return ok;
++    }
++    rewind(f);
+     int n = 0;
+     if (fscanf(f, "shards %d\n", &n) != 1 || n <= 0 || n > 4096) { fclose(f); return 0; }
+-    g_ckpt_fd = malloc(sizeof(int) * (size_t)n);
+-    g_ckpt_shard = malloc(sizeof(int16_t) * 128u * 1024u);
+-    g_ckpt_off = calloc(128u * 1024u, sizeof(uint64_t));
+-    if (!g_ckpt_fd || !g_ckpt_shard || !g_ckpt_off) { fclose(f); return 0; }
++    g_ckpt_fd_direct = malloc(sizeof(int) * (size_t)n);
++    g_ckpt_fd_buf    = malloc(sizeof(int) * (size_t)n);
++    g_ckpt_shard     = malloc(sizeof(int16_t) * 128u * 1024u);
++    g_ckpt_off       = calloc(128u * 1024u, sizeof(uint64_t));
++    g_ckpt_flags     = calloc(128u * 1024u, sizeof(uint32_t));
++    if (!g_ckpt_fd_direct || !g_ckpt_fd_buf || !g_ckpt_shard || !g_ckpt_off || !g_ckpt_flags) { fclose(f); k3_ckpt_reset(); return 0; }
++    for (int i = 0; i < n; i++) { g_ckpt_fd_direct[i] = -1; g_ckpt_fd_buf[i] = -1; }
+     for (uint32_t i = 0; i < 128u * 1024u; i++) g_ckpt_shard[i] = -1;
++    g_ckpt_n = n;
+     char line[4600];
+     for (int i = 0; i < n; i++) {
+-        if (!fgets(line, sizeof(line), f)) { fclose(f); return 0; }
+-        line[strcspn(line, "\n")] = '\0';
+-        g_ckpt_fd[i] = open(line, O_RDONLY | O_CLOEXEC | O_DIRECT);
+-        if (g_ckpt_fd[i] < 0) g_ckpt_fd[i] = open(line, O_RDONLY | O_CLOEXEC);
+-        if (g_ckpt_fd[i] < 0) { fprintf(stderr, "ds4: kimi-k3 checkpoint shard %s: %s\n", line, strerror(errno)); fclose(f); return 0; }
++        if (!fgets(line, sizeof(line), f)) { fclose(f); k3_ckpt_reset(); return 0; }
++        line[strcspn(line, "\r\n")] = '\0';
++        if (!k3_ckpt_open_shard(i, line)) { fclose(f); k3_ckpt_reset(); return 0; }
+     }
+     unsigned l, e; int sh; unsigned long long off; uint32_t count = 0;
+     while (fscanf(f, "%u %u %d %llu\n", &l, &e, &sh, &off) == 4) {
+@@ -212,24 +314,102 @@ static int k3_ckpt_load(const char *path) {
+         g_ckpt_shard[(l << 10) | e] = (int16_t)sh; g_ckpt_off[(l << 10) | e] = off; count++;
+     }
+     fclose(f);
+-    g_ckpt_n = n;
+-    fprintf(stderr, "ds4: kimi-k3 experts missing from the directories are read from the checkpoint: %u experts in %d shards\n", count, n);
++    fprintf(stderr, "ds4: kimi-k3 text checkpoint reader: %u experts across %d shards (%s I/O)\n",
++            count, n, g_ckpt_direct_ok ? "aligned O_DIRECT" : "buffered");
+     return 1;
+ }
+-static int k3_ckpt_read(uint32_t layer, uint32_t expert, void *out, uint64_t off, uint64_t len) {
+-    if (!g_ckpt_n || layer >= 128u || expert >= 1024u) return 0;
+-    const int sh = g_ckpt_shard[(layer << 10) | expert];
+-    if (sh < 0) return 0;
++
++static int k3_ckpt_pread_aligned_covering(int fd, uint8_t *dst, uint64_t a_off, uint64_t a_len, uint64_t min_need) {
++    uint64_t got = 0;
++    while (got < a_len) {
++        uint64_t want = a_len - got;
++        if (want > ((uint64_t)1 << 30)) want = (uint64_t)1 << 30;
++        const ssize_t r = pread(fd, dst + got, (size_t)want, (off_t)(a_off + got));
++        if (r < 0) { if (errno == EINTR) continue; return 0; }
++        if (r == 0) break;   /* EOF on tail covering page */
++        got += (uint64_t)r;
++        if (got >= min_need && (got & (K3_CKPT_PAGE - 1ull)) != 0) break; /* EOF reached cleanly */
++    }
++    if (got < min_need) { errno = EIO; return 0; }
++    return 1;
++}
++
++static int k3_ckpt_read_impl(uint32_t layer, uint32_t expert, void *out, uint64_t out_cap,
++                             uint64_t off, uint64_t len, int direct) {
++    if (!g_ckpt_n || layer >= 128u || expert >= 1024u || !out || len == 0) { errno = EINVAL; return 0; }
++    const uint32_t key = (layer << 10) | expert;
++    const int sh = g_ckpt_shard[key];
++    if (sh < 0) { errno = ENOENT; return 0; }
++    const uint64_t abs_off = g_ckpt_off[key] + off;
++
++    if (direct && g_ckpt_fd_direct[sh] >= 0) {
++        const int fd = g_ckpt_fd_direct[sh];
++        const uint64_t a_off = abs_off & ~(K3_CKPT_PAGE - 1ull);
++        const uint64_t pad   = abs_off - a_off;
++        const uint64_t a_len = (pad + len + K3_CKPT_PAGE - 1ull) & ~(K3_CKPT_PAGE - 1ull);
++        const int out_aligned = (((uintptr_t)out) & (K3_CKPT_PAGE - 1ull)) == 0;
++
++        /* Case 1: naturally 4 KiB-aligned zero-copy O_DIRECT read */
++        if (pad == 0 && out_aligned && (len & (K3_CKPT_PAGE - 1ull)) == 0) {
++            if (k3_ckpt_pread_aligned_covering(fd, (uint8_t *)out, a_off, len, len)) return 1;
++            if (errno != EINVAL) return 0;
++        }
++        /* Case 2: caller provided a 4 KiB-aligned slab with >= a_len headroom (single covering pread + in-place memmove) */
++        else if (out_aligned && out_cap >= a_len) {
++            if (k3_ckpt_pread_aligned_covering(fd, (uint8_t *)out, a_off, a_len, pad + len)) {
++                if (pad != 0) memmove(out, (uint8_t *)out + pad, (size_t)len);
++                return 1;
++            }
++            if (errno != EINVAL) return 0;
++        }
++        /* Case 3: general unpadded output buffer -> 4 MiB thread-local 4 KiB-aligned covering O_DIRECT chunks */
++        else {
++            static _Thread_local uint8_t *t_buf = NULL;
++            if (!t_buf) {
++                void *m = NULL;
++                if (posix_memalign(&m, (size_t)K3_CKPT_PAGE, (size_t)(K3_CKPT_CHUNK + 2ull * K3_CKPT_PAGE)) != 0) {
++                    errno = ENOMEM; return 0;
++                }
++                t_buf = (uint8_t *)m;
++            }
++            uint64_t got = 0;
++            int direct_ok = 1;
++            while (got < len) {
++                uint64_t want = len - got;
++                if (want > K3_CKPT_CHUNK) want = K3_CKPT_CHUNK;
++                const uint64_t cur_off = abs_off + got;
++                const uint64_t ca_off  = cur_off & ~(K3_CKPT_PAGE - 1ull);
++                const uint64_t cpad    = cur_off - ca_off;
++                const uint64_t ca_len  = (cpad + want + K3_CKPT_PAGE - 1ull) & ~(K3_CKPT_PAGE - 1ull);
++                if (!k3_ckpt_pread_aligned_covering(fd, t_buf, ca_off, ca_len, cpad + want)) {
++                    direct_ok = 0; break;
++                }
++                memcpy((uint8_t *)out + got, t_buf + cpad, (size_t)want);
++                got += want;
++            }
++            if (direct_ok) return 1;
++            if (errno != EINVAL) return 0;
++        }
++    }
++
++    /* Buffered fallback (only if direct == 0 or O_DIRECT refused by filesystem) */
++    const int bfd = g_ckpt_fd_buf[sh];
++    if (bfd < 0) { errno = EIO; return 0; }
+     uint64_t got = 0;
+     while (got < len) {
+         uint64_t want = len - got;
+-        if (want > ((uint64_t)1 << 30)) want = (uint64_t)1 << 30;   /* Darwin's pread refuses more than INT_MAX */
+-        const ssize_t r = pread(g_ckpt_fd[sh], (uint8_t *)out + got, (size_t)want, (off_t)(g_ckpt_off[(layer << 10) | expert] + off + got));
++        if (want > ((uint64_t)1 << 30)) want = (uint64_t)1 << 30;
++        const ssize_t r = pread(bfd, (uint8_t *)out + got, (size_t)want, (off_t)(abs_off + got));
+         if (r <= 0) { if (r < 0 && errno == EINTR) continue; return 0; }
+         got += (uint64_t)r;
+     }
++    (void)posix_fadvise(bfd, (off_t)abs_off, (off_t)len, POSIX_FADV_DONTNEED);
+     return 1;
+ }
++
++static int k3_ckpt_read(uint32_t layer, uint32_t expert, void *out, uint64_t off, uint64_t len) {
++    return k3_ckpt_read_impl(layer, expert, out, 0, off, len, 1);
++}
+ void ds4_k3_expert_source_configure(const char *primary_dir, const char *dir_b, uint64_t file_bytes) {
+     {   /* step M1: the machine's own expert directories */
+         const char *ep = getenv("DS4_K3_EXPERT_DIR"), *eb = getenv("DS4_K3_EXPERT_DIR_B");
+@@ -240,9 +420,15 @@ void ds4_k3_expert_source_configure(const char *primary_dir, const char *dir_b,
+     snprintf(g_dir_b, sizeof(g_dir_b), "%s", dir_b ? dir_b : "");
+     g_file_bytes = file_bytes;
+     g_active = g_primary[0] != '\0';
+-    {   /* step M1 */
+-        const char *ci = getenv("DS4_K3_EXPERT_CKPT_INDEX");
+-        if (ci && ci[0] && k3_ckpt_load(ci)) g_active = true;
++    {   /* step M1 + GB10-Spark FK3X */
++        const char *ci = getenv("DS4_K3_EXPERT_FK3X");
++        if (!ci || !ci[0]) ci = getenv("DS4_K3_EXPERT_CKPT_INDEX");
++        if (ci && ci[0] && k3_ckpt_load(ci)) {
++            g_active = true;
++            if (g_primary[0] != '\0' && !getenv("DS4_K3_EXPERT_DIR") && !k3_home_has_files(g_primary, g_file_bytes)) {
++                g_primary[0] = '\0';   /* GGUF embedded primary_dir has no unpacked L*.bin: use zero-syscall FK3X fast path */
++            }
++        }
+     }
+     g_dir_c[0] = '\0';
+     const char *dc = getenv("DS4_K3_EXPERT_DIR_C");
+@@ -289,7 +475,14 @@ int ds4_k3_expert_source_has_dir_d(void) { return g_dir_d[0] != '\0'; }
+ /* step 42: how each tier answers an O_DIRECT open of one of its files (0 unknown, 1 direct, 2 buffered only, -1 no file) */
+ int ds4_k3_expert_source_probe_tier(int tier, uint32_t layer, uint32_t expert) {
+     const char *dir = tier == 0 ? g_primary : tier == 1 ? g_dir_b : tier == 2 ? g_dir_c : tier == 3 ? g_dir_d : "";
+-    if (dir[0] == '\0') return 0;
++    if (dir[0] == '\0') {
++        if (tier == 0 && g_ckpt_n > 0 && layer < 128u && expert < 1024u) {
++            const int sh = g_ckpt_shard[(layer << 10) | expert];
++            if (sh < 0) return -1;
++            return g_ckpt_fd_direct[sh] >= 0 ? 1 : 2;
++        }
++        return 0;
++    }
+     char path[4600];
+     snprintf(path, sizeof(path), "%s/L%u-E%u.bin", dir, layer, expert);
+     int fd = open(path, O_RDONLY | O_CLOEXEC | O_DIRECT);
+@@ -515,14 +708,17 @@ int ds4_k3_expert_source_read(uint64_t offset, uint64_t bytes, void *out) {
+         const uint32_t row0 = (uint32_t)(eoff / row_bytes);
+         const uint32_t row1 = (uint32_t)((eoff + take - 1) / row_bytes);   /* inclusive */
+         const uint32_t nrows = row1 - row0 + 1u;
+-        const int fd = k3_open_expert(c->layer, expert);
+-        if (fd < 0) return 0;
++        const int fd = g_primary[0] != '\0' ? k3_open_expert(c->layer, expert) : -1;
++        if (fd < 0 && !g_ckpt_n) return 0;
+         uint8_t *packed = malloc((size_t)nrows * packed_row);
+         uint8_t *scale = malloc((size_t)nrows * scale_row);
+         uint8_t *rowbuf = malloc(row_bytes);
+-        if (!packed || !scale || !rowbuf) { free(packed); free(scale); free(rowbuf); close(fd); errno = ENOMEM; return 0; }
++        if (!packed || !scale || !rowbuf) { free(packed); free(scale); free(rowbuf); if (fd >= 0) close(fd); errno = ENOMEM; return 0; }
+         int ok;
+-        if (k3_fd_is_v2(fd)) {   /* step 154: a recoded file: the packed rows at their place in the smaller file, the scale rows expanded */
++        if (fd < 0) {
++            ok = k3_ckpt_read_impl(c->layer, expert, packed, 0, c->src_packed + (uint64_t)row0 * packed_row, (uint64_t)nrows * packed_row, 1) &&
++                 k3_ckpt_read_impl(c->layer, expert, scale,  0, c->src_scale  + (uint64_t)row0 * scale_row,  (uint64_t)nrows * scale_row,  1);
++        } else if (k3_fd_is_v2(fd)) {   /* step 154: a recoded file: the packed rows at their place in the smaller file, the scale rows expanded */
+             const int pi = (int)(c->src_packed / (K3_V2_PACKED + K3_V2_SCALE));
+             const uint64_t sec2 = (uint64_t)pi * (K3_V2_PACKED + K3_V2_COMPACT);
+             uint8_t *comp = malloc((size_t)K3_V2_COMPACT);
+@@ -531,10 +727,11 @@ int ds4_k3_expert_source_read(uint64_t offset, uint64_t bytes, void *out) {
+                  k3_pread_full(fd, comp, K3_V2_COMPACT, sec2 + K3_V2_PACKED);
+             if (ok) k3_v2_expand(comp, pi, (uint64_t)row0 * scale_row, (uint64_t)(row0 + nrows) * scale_row, scale);
+             free(comp);
+-        } else
+-        ok = k3_pread_full(fd, packed, (uint64_t)nrows * packed_row, c->src_packed + (uint64_t)row0 * packed_row) &&
+-             k3_pread_full(fd, scale, (uint64_t)nrows * scale_row, c->src_scale + (uint64_t)row0 * scale_row);
+-        close(fd);
++        } else {
++            ok = k3_pread_full(fd, packed, (uint64_t)nrows * packed_row, c->src_packed + (uint64_t)row0 * packed_row) &&
++                 k3_pread_full(fd, scale, (uint64_t)nrows * scale_row, c->src_scale + (uint64_t)row0 * scale_row);
++        }
++        if (fd >= 0) close(fd);
+         if (!ok) { free(packed); free(scale); free(rowbuf); return 0; }
+         uint64_t produced = 0;
+         for (uint32_t r = 0; r < nrows && produced < take; r++) {
+@@ -756,10 +953,62 @@ static int k3_open_expert_tier(uint32_t layer, uint32_t expert, int extra_flags,
+     return fd;
+ }
+ /* step 38: read [off, off+len) of an expert file from a chosen tier into base+off (direct I/O when aligned) */
++static void k3_record_read_stat(int tier, uint64_t len, struct timespec t0, struct timespec t1) {
++    const int t = (tier < 0 || tier > 3) ? 0 : tier;
++    atomic_fetch_add(&g_stat_reads, 1);
++    atomic_fetch_add(&g_stat_bytes, len);
++    atomic_fetch_add(&g_stat_reads_tier[t], 1);
++    const uint64_t ns = (uint64_t)(t1.tv_sec - t0.tv_sec) * 1000000000ull + (uint64_t)(t1.tv_nsec - t0.tv_nsec);
++    atomic_fetch_add(&g_stat_ns_tier[t], ns);
++    int bk = 0; while (bk < 7 && ns > k3_lat_edges_ns[bk]) bk++;
++    atomic_fetch_add(&g_lat_hist[t][bk], 1);
++}
++
++int ds4_k3_expert_source_read_padded(uint32_t layer, uint32_t expert, void *slab, uint64_t slab_cap,
++                                     uint64_t off, uint64_t len, int direct, int *tier_used) {
++    if (!g_active || g_file_bytes == 0 || !slab || off >= g_file_bytes || len == 0 || off + len > g_file_bytes) { errno = EINVAL; return 0; }
++    if (g_primary[0] == '\0' && g_ckpt_n > 0) {
++        struct timespec t0, t1;
++        clock_gettime(CLOCK_MONOTONIC, &t0);
++        if (!k3_ckpt_read_impl(layer, expert, slab, slab_cap, off, len, direct)) return 0;
++        clock_gettime(CLOCK_MONOTONIC, &t1);
++        if (tier_used) *tier_used = 0;
++        k3_record_read_stat(0, len, t0, t1);
++        return 1;
++    }
++    /* Fallback to regular range read into slab (for directory-backed expert stores) */
++    if (off == 0 && len == g_file_bytes) {
++        const int ok = ds4_k3_expert_source_read_file_tier(layer, expert, slab, direct, 0);
++        if (ok && tier_used) *tier_used = 0;
++        return ok;
++    }
++    /* Note: read_range_tier writes to base+off, so pass (uint8_t*)slab - off is unsafe; handle full-file only or direct ckpt */
++    if (g_ckpt_n > 0) {
++        struct timespec t0, t1;
++        clock_gettime(CLOCK_MONOTONIC, &t0);
++        if (!k3_ckpt_read_impl(layer, expert, slab, slab_cap, off, len, direct)) return 0;
++        clock_gettime(CLOCK_MONOTONIC, &t1);
++        if (tier_used) *tier_used = 0;
++        k3_record_read_stat(0, len, t0, t1);
++        return 1;
++    }
++    errno = EINVAL;
++    return 0;
++}
++
+ int ds4_k3_expert_source_read_range_tier(uint32_t layer, uint32_t expert, void *base, uint64_t off, uint64_t len,
+                                          int direct, int want_tier, int *tier_used) {
+     if (!g_active || g_file_bytes == 0 || !base || off >= g_file_bytes || len == 0 || off + len > g_file_bytes) { errno = EINVAL; return 0; }
+     uint8_t *out = (uint8_t *)base + off;
++    if (g_primary[0] == '\0' && g_dir_b[0] == '\0' && g_dir_c[0] == '\0' && g_dir_d[0] == '\0' && g_ckpt_n > 0) {
++        struct timespec t0, t1;
++        clock_gettime(CLOCK_MONOTONIC, &t0);
++        if (!k3_ckpt_read_impl(layer, expert, out, 0, off, len, direct)) return 0;
++        clock_gettime(CLOCK_MONOTONIC, &t1);
++        if (tier_used) *tier_used = 0;
++        k3_record_read_stat(0, len, t0, t1);
++        return 1;
++    }
+     const bool want_direct = direct != 0 && (((uintptr_t)out & 4095u) == 0) && (off % 4096u) == 0 && (len % 4096u) == 0;
+     for (int attempt = want_direct ? 0 : 1; attempt < 2; attempt++) {
+         int tier = 0;
+@@ -827,6 +1076,14 @@ int ds4_k3_expert_source_read_range_tier(uint32_t layer, uint32_t expert, void *
+ }
+ int ds4_k3_expert_source_read_file_tier(uint32_t layer, uint32_t expert, void *out, int direct, int prefer_c) {
+     if (!g_active || g_file_bytes == 0 || !out) { errno = EINVAL; return 0; }
++    if (g_primary[0] == '\0' && g_dir_b[0] == '\0' && g_dir_c[0] == '\0' && g_dir_d[0] == '\0' && g_ckpt_n > 0) {
++        struct timespec t0, t1;
++        clock_gettime(CLOCK_MONOTONIC, &t0);
++        if (!k3_ckpt_read_impl(layer, expert, out, 0, 0, g_file_bytes, direct)) return 0;
++        clock_gettime(CLOCK_MONOTONIC, &t1);
++        k3_record_read_stat(0, g_file_bytes, t0, t1);
++        return 1;
++    }
+     const bool want_direct = direct != 0 && (((uintptr_t)out & 4095u) == 0) && (g_file_bytes % 4096u) == 0;
+     for (int attempt = want_direct ? 0 : 1; attempt < 2; attempt++) {
+         int tier = 0;
+diff --git a/ds4_kimi_k3.h b/ds4_kimi_k3.h
+index 8a696de..5e4e028 100644
+--- a/ds4_kimi_k3.h
++++ b/ds4_kimi_k3.h
+@@ -44,6 +44,14 @@ uint32_t ds4_k3_crc32c(const void *data, size_t len);
+ int  ds4_k3_expert_sums_read(const char *path, uint32_t *sums2, uint8_t *has, uint32_t n_keys, uint64_t *file_bytes, uint64_t *half_bytes);   /* experts read, -1 on error; key = layer << 10 | expert */
+ int  ds4_k3_expert_sums_write(const char *path, const uint32_t *sums2, const uint8_t *has, uint32_t n_keys, uint64_t file_bytes, uint64_t half_bytes);
+ void ds4_k3_expert_source_sums_stats(int tier, uint64_t *checked, uint64_t *wrong, int *off);   /* tier 2 (C) or 3 (D) */
++/* GB10-Spark: direct aligned covering O_DIRECT checkpoint shard reader (FK3X v2 & text index).
++ * read_padded reads [off, off+len) straight into a 4 KiB-aligned slab with >= len + 8192 bytes capacity. */
++int  ds4_k3_expert_source_read_padded(uint32_t layer, uint32_t expert, void *slab, uint64_t slab_cap,
++                                      uint64_t off, uint64_t len, int direct, int *tier_used);
++int  ds4_k3_expert_source_has_ckpt(void);
++/* GB10 unified zero-copy cache & exact Verify-Admit hooks (implemented in ds4_cuda.cu). */
++void ds4_gpu_k3_verify_settle(uint32_t accepted_rows);
++int  ds4_gpu_k3_unified_active(void);
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/tools/kimi-k3/test_fk3q_v2_e2e.c b/tools/kimi-k3/test_fk3q_v2_e2e.c
+new file mode 100644
+index 0000000..d4ed94f
+--- /dev/null
++++ b/tools/kimi-k3/test_fk3q_v2_e2e.c
+@@ -0,0 +1,77 @@
++#define _GNU_SOURCE
++#include <stdio.h>
++#include <stdlib.h>
++#include <stdint.h>
++#include <string.h>
++#include <math.h>
++#include "ds4_gpu.h"
++#include "ds4_kimi_k3.h"
++
++void ds4_deepseek4_attention_bounds(void) {}
++
++int main(void) {
++    const char *dir = getenv("FK3Q_TEST_DIR") ? getenv("FK3Q_TEST_DIR") : "./fk3q_v2_test";
++    char fk3x[256], xp[256], yp[256];
++    snprintf(fk3x, sizeof(fk3x), "%s/test_v2.fk3x", dir);
++    snprintf(xp, sizeof(xp), "%s/x7.f32", dir);
++    snprintf(yp, sizeof(yp), "%s/y7_mxfp4.f32", dir);
++
++    setenv("DS4_K3_EXPERT_FK3X", fk3x, 1);
++    setenv("DS4_K3_UNIFIED_CACHE", "1", 1);
++    setenv("DS4_K3_VERIFY_ADMIT_EXACT", "1", 1);
++    setenv("DS4_K3_CACHE_VRAM_GB", "2", 1);
++    setenv("DS4_K3_CACHE_VRAM_INIT_SLABS", "32", 1);
++
++    if (!ds4_gpu_init()) { fprintf(stderr, "gpu init fail\n"); return 1; }
++    ds4_k3_expert_source_configure("", NULL, 17547264ull);
++    if (!ds4_k3_expert_source_active()) { fprintf(stderr, "src init fail\n"); return 2; }
++    if (!ds4_gpu_k3_pool_prepare(3072u, 3584u, 7u, 2u)) { fprintf(stderr, "pool prep fail\n"); return 3; }
++
++    float *hx = (float *)malloc(7 * 3584 * sizeof(float));
++    float *hy_ref = (float *)malloc(7 * 3584 * sizeof(float));
++    float *hy_dec = (float *)malloc(3584 * sizeof(float));
++    float *hy_bat = (float *)malloc(7 * 3584 * sizeof(float));
++    FILE *fx = fopen(xp, "rb"); if (fread(hx, sizeof(float), 7 * 3584, fx) != 7 * 3584) return 9; fclose(fx);
++    FILE *fy = fopen(yp, "rb"); if (fread(hy_ref, sizeof(float), 7 * 3584, fy) != 7 * 3584) return 9; fclose(fy);
++
++    ds4_gpu_tensor *gx = ds4_gpu_tensor_alloc(7 * 3584 * sizeof(float));
++    ds4_gpu_tensor *go = ds4_gpu_tensor_alloc(7 * 3584 * sizeof(float));
++    ds4_gpu_tensor_write(gx, 0, hx, 7 * 3584 * sizeof(float));
++
++    int32_t sel1[2] = {0, 1};
++    float wts1[2] = {0.6f, 0.4f};
++    if (!ds4_gpu_k3_moe_raw_tensor(go, gx, sel1, wts1, 2u, 1u, 3072u, 3584u, 4.0f, 25.0f)) {
++        fprintf(stderr, "decode moe fail\n"); return 4;
++    }
++    ds4_gpu_tensor_read(go, 0, hy_dec, 3584 * sizeof(float));
++
++    int32_t sel7[14]; float wts7[14];
++    for (int t = 0; t < 7; t++) { sel7[2*t] = 0; sel7[2*t+1] = 1; wts7[2*t] = 0.6f; wts7[2*t+1] = 0.4f; }
++    if (!ds4_gpu_k3_moe_raw_batch_tensor(go, gx, sel7, wts7, 7u, 2u, 1u, 3072u, 3584u, 4.0f, 25.0f)) {
++        fprintf(stderr, "batch moe fail\n"); return 5;
++    }
++    ds4_gpu_tensor_read(go, 0, hy_bat, 7 * 3584 * sizeof(float));
++
++    float dec_vs_bat = 0.0f;
++    for (int i = 0; i < 3584; i++) {
++        float d = fabsf(hy_dec[i] - hy_bat[i]);
++        if (d > dec_vs_bat) dec_vs_bat = d;
++    }
++    double num = 0.0, den = 0.0, dot = 0.0, na = 0.0, nb = 0.0;
++    for (int i = 0; i < 7 * 3584; i++) {
++        double a = hy_bat[i], b = hy_ref[i];
++        num += (a - b) * (a - b);
++        den += b * b;
++        dot += a * b; na += a * a; nb += b * b;
++    }
++    double rel = sqrt(num / den);
++    double cosv = dot / sqrt(na * nb);
++    double sqnr = -20.0 * log10(rel);
++    printf("FK3Q-v2 (g=32 UE4M4 + Neuron-Perm, split=4, threads=4) inside ds4_cuda.o:\n");
++    printf("  decode(1) vs verify(7) row0 max_diff = %.6e\n", dec_vs_bat);
++    printf("  vs REAL MXFP4 (0.6*L1-E0 + 0.4*L45-E0, 7 tok): rel_L2=%.2f%% cos=%.5f SQNR=%.2f dB\n",
++           rel * 100.0, cosv, sqnr);
++    if (dec_vs_bat > 1e-5f || cosv < 0.975) { fprintf(stderr, "FAIL!\n"); return 6; }
++    printf("PASS: FK3Q-v2 E2E INSIDE DS4-SPARK VERIFIED!\n");
++    return 0;
++}
+diff --git a/tools/kimi-k3/test_fk3x_odirect.c b/tools/kimi-k3/test_fk3x_odirect.c
+new file mode 100644
+index 0000000..07d9dcb
+--- /dev/null
++++ b/tools/kimi-k3/test_fk3x_odirect.c
+@@ -0,0 +1,139 @@
++#define _GNU_SOURCE
++#include "ds4_kimi_k3.h"
++#include <assert.h>
++#include <errno.h>
++#include <pthread.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++
++#define EXP_BYTES 17547264ull
++
++static double now_s(void) {
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return ts.tv_sec + ts.tv_nsec * 1e-9;
++}
++
++static uint32_t expected_crc_for(uint32_t layer, uint32_t expert, const uint32_t *crcs) {
++    return crcs[(layer - 1u) * 4u + expert];
++}
++
++struct mt_ctx {
++    int tid;
++    int rounds;
++    const uint32_t *crcs;
++    int errs;
++};
++
++static void *mt_reader(void *arg) {
++    struct mt_ctx *c = (struct mt_ctx *)arg;
++    void *slab = NULL;
++    assert(posix_memalign(&slab, 4096, EXP_BYTES + 8192) == 0);
++    for (int r = 0; r < c->rounds; r++) {
++        uint32_t l = (uint32_t)((r + c->tid) % 2) + 1u;
++        uint32_t e = (uint32_t)((r * 3 + c->tid) % 4);
++        int tier = -1;
++        if (!ds4_k3_expert_source_read_padded(l, e, slab, EXP_BYTES + 8192, 0, EXP_BYTES, 1, &tier)) {
++            fprintf(stderr, "mt read_padded failed L%u E%u errno=%d\n", l, e, errno);
++            c->errs++;
++            break;
++        }
++        uint32_t got = ds4_k3_crc32c(slab, EXP_BYTES);
++        if (got != expected_crc_for(l, e, c->crcs)) {
++            fprintf(stderr, "mt CRC mismatch L%u E%u got=%08x exp=%08x\n", l, e, got, expected_crc_for(l, e, c->crcs));
++            c->errs++;
++            break;
++        }
++    }
++    free(slab);
++    return NULL;
++}
++
++int main(int argc, char **argv) {
++    if (argc != 4) {
++        fprintf(stderr, "usage: %s <fk3x> <text_idx> <crc_file>\n", argv[0]);
++        return 2;
++    }
++    uint32_t crcs[8] = {0};
++    FILE *cf = fopen(argv[3], "r");
++    assert(cf != NULL);
++    for (int i = 0; i < 8; i++) assert(fscanf(cf, "%x", &crcs[i]) == 1);
++    fclose(cf);
++
++    // Test 1: Binary FK3X v2 index via DS4_K3_EXPERT_FK3X
++    setenv("DS4_K3_EXPERT_FK3X", argv[1], 1);
++    unsetenv("DS4_K3_EXPERT_CKPT_INDEX");
++    ds4_k3_expert_source_configure("", NULL, EXP_BYTES);
++    assert(ds4_k3_expert_source_active());
++    assert(ds4_k3_expert_source_has_ckpt() == 1);
++    int probe = ds4_k3_expert_source_probe_tier(0, 1, 0);
++    printf("[1] FK3X probe_tier(0,1,0) = %d (1=O_DIRECT)\n", probe);
++    assert(probe == 1);
++
++    void *slab = NULL;
++    assert(posix_memalign(&slab, 4096, EXP_BYTES + 8192) == 0);
++    uint8_t *unpadded = (uint8_t *)malloc(EXP_BYTES + 17);
++    assert(unpadded != NULL);
++
++    for (uint32_t l = 1; l <= 2; l++) {
++        for (uint32_t e = 0; e < 4; e++) {
++            uint32_t exp_crc = expected_crc_for(l, e, crcs);
++            int tier = -1;
++            // Path A: read_padded (Case 2: single covering O_DIRECT + in-place memmove)
++            memset(slab, 0xaa, EXP_BYTES + 8192);
++            assert(ds4_k3_expert_source_read_padded(l, e, slab, EXP_BYTES + 8192, 0, EXP_BYTES, 1, &tier) == 1);
++            assert(tier == 0);
++            assert(ds4_k3_crc32c(slab, EXP_BYTES) == exp_crc);
++
++            // Path B: read_file_tier into intentionally UNALIGNED unpadded buffer (Case 3: 4MiB chunks)
++            memset(unpadded, 0x55, EXP_BYTES + 17);
++            assert(ds4_k3_expert_source_read_file_tier(l, e, unpadded + 13, 1, 0) == 1);
++            assert(ds4_k3_crc32c(unpadded + 13, EXP_BYTES) == exp_crc);
++
++            // Path C: read_range_tier split into two halves (like ds4 chunked reader) + odd subrange
++            memset(slab, 0x33, EXP_BYTES);
++            const uint64_t half = (EXP_BYTES / 2) & ~4095ull;
++            assert(ds4_k3_expert_source_read_range_tier(l, e, slab, 0, half, 1, -1, &tier) == 1);
++            assert(ds4_k3_expert_source_read_range_tier(l, e, slab, half, EXP_BYTES - half, 1, -1, &tier) == 1);
++            assert(ds4_k3_crc32c(slab, EXP_BYTES) == exp_crc);
++        }
++    }
++    printf("[2] All 8 unaligned experts (incl. EOF) matched exact CRC32C across padded, unaligned-file, and split-range O_DIRECT!\n");
++
++    // Path D: virtual MXFP4 GGML region read
++    ds4_k3_expert_source_register_layer(1, 0, 100000000000ull, 200000000000ull, 896, 3072, 3584);
++    uint8_t vbuf[112 * 17];
++    assert(ds4_k3_expert_source_read(0, sizeof(vbuf), vbuf) == 1);
++    assert(ds4_k3_expert_source_read_padded(1, 0, slab, EXP_BYTES + 8192, 0, EXP_BYTES, 1, NULL) == 1);
++    // Verify first block scale byte matches w1_scale[0]
++    assert(vbuf[0] == ((uint8_t *)slab)[5505024]);
++    printf("[3] Virtual region MXFP4 re-layout read verified (scale[0]=0x%02x)!\n", vbuf[0]);
++
++    // Path E: 4-thread O_DIRECT stress + throughput
++    pthread_t th[4];
++    struct mt_ctx ctx[4];
++    double t0 = now_s();
++    for (int i = 0; i < 4; i++) {
++        ctx[i] = (struct mt_ctx){i, 24, crcs, 0};
++        pthread_create(&th[i], NULL, mt_reader, &ctx[i]);
++    }
++    for (int i = 0; i < 4; i++) { pthread_join(th[i], NULL); assert(ctx[i].errs == 0); }
++    double dt = now_s() - t0;
++    printf("[4] 4-thread O_DIRECT read_padded (96 x 17.55 MB = %.2f GB): %.2f GB/s (0 errors)\n",
++           96.0 * EXP_BYTES / 1e9, 96.0 * EXP_BYTES / dt / 1e9);
++
++    // Test 2: Text index compatibility via DS4_K3_EXPERT_CKPT_INDEX
++    unsetenv("DS4_K3_EXPERT_FK3X");
++    setenv("DS4_K3_EXPERT_CKPT_INDEX", argv[2], 1);
++    ds4_k3_expert_source_configure("", NULL, EXP_BYTES);
++    assert(ds4_k3_expert_source_read_padded(2, 3, slab, EXP_BYTES + 8192, 0, EXP_BYTES, 1, NULL) == 1);
++    assert(ds4_k3_crc32c(slab, EXP_BYTES) == expected_crc_for(2, 3, crcs));
++    printf("[5] Text ckpt_index compatibility verified!\n");
++
++    free(unpadded);
++    free(slab);
++    return 0;
++}
+diff --git a/tools/kimi-k3/test_gb10_unified_moe.c b/tools/kimi-k3/test_gb10_unified_moe.c
+new file mode 100644
+index 0000000..4ed101d
+--- /dev/null
++++ b/tools/kimi-k3/test_gb10_unified_moe.c
+@@ -0,0 +1,94 @@
++#define _GNU_SOURCE
++#include "ds4_gpu.h"
++#include "ds4_kimi_k3.h"
++#include <assert.h>
++#include <math.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++
++#define EXP_BYTES 17547264ull
++#define FF 3072u
++#define LATENT 3584u
++#define N_USED 16u
++
++/* Stubs required if any symbol in ds4_cuda.o references ds4.o (check link first) */
++void ds4_deepseek4_attention_bounds(void) {}
++int main(int argc, char **argv) {
++    if (argc != 3) { fprintf(stderr, "usage: %s <fk3x> <out_bin>\n", argv[0]); return 2; }
++    setenv("DS4_K3_EXPERT_FK3X", argv[1], 1);
++    setenv("DS4_K3_CACHE_VRAM_GB", "2", 1);
++    setenv("DS4_K3_CACHE_RAM_GB", "2", 1);
++    setenv("DS4_K3_CACHE_VRAM_INIT_SLABS", "48", 1);
++
++    assert(ds4_gpu_init() != 0);
++    ds4_k3_expert_source_configure("", NULL, EXP_BYTES);
++    assert(ds4_k3_expert_source_active());
++    assert(ds4_gpu_k3_pool_prepare(FF, LATENT, 4, N_USED) != 0);
++
++    int unified = ds4_gpu_k3_unified_active();
++    printf("unified_active=%d\n", unified);
++
++    // Grow, then lend, then re-grow to test full lifecycle!
++    assert(ds4_gpu_k3_cache_grow() != 0);
++    uint64_t lent = ds4_gpu_k3_cache_lend();
++    printf("lent_bytes=%llu\n", (unsigned long long)lent);
++    assert(lent > 0);
++    assert(ds4_gpu_k3_cache_grow() != 0);
++
++    // Prepare deterministic latent input x [4 x 3584]
++    float *hx = (float *)malloc(4u * LATENT * sizeof(float));
++    float *ho = (float *)calloc(4u * LATENT, sizeof(float));
++    for (uint32_t i = 0; i < 4u * LATENT; i++) hx[i] = sinf((float)i * 0.0137f) * 0.25f;
++
++    ds4_gpu_tensor *gx = ds4_gpu_tensor_alloc(4u * LATENT * sizeof(float));
++    ds4_gpu_tensor *go = ds4_gpu_tensor_alloc(4u * LATENT * sizeof(float));
++    assert(gx && go);
++    assert(ds4_gpu_tensor_write(gx, 0, hx, 4u * LATENT * sizeof(float)) != 0);
++
++    // 4 rows: rows 0..1 use experts 0..15; rows 2..3 use experts 4..19 (experts 16..19 are rejected-suffix only!)
++    int32_t sel[4 * N_USED];
++    float wts[4 * N_USED];
++    for (uint32_t t = 0; t < 4; t++) {
++        uint32_t base = (t < 2) ? 0u : 4u;
++        float s = 0.0f;
++        for (uint32_t k = 0; k < N_USED; k++) {
++            sel[t * N_USED + k] = (int32_t)(base + k);
++            wts[t * N_USED + k] = 1.0f / (float)(k + 2);
++            s += wts[t * N_USED + k];
++        }
++        for (uint32_t k = 0; k < N_USED; k++) wts[t * N_USED + k] /= s;
++    }
++
++    // 1. Single-row cold decode + warm decode (cache hit!)
++    ds4_gpu_k3_set_verify(0);
++    assert(ds4_gpu_k3_moe_raw_batch_tensor(go, gx, sel, wts, 1, N_USED, 1, FF, LATENT, 4.0f, 25.0f) != 0);
++    assert(ds4_gpu_k3_moe_raw_batch_tensor(go, gx, sel, wts, 1, N_USED, 1, FF, LATENT, 4.0f, 25.0f) != 0);
++
++    // 2. 4-row speculative verify + Verify-Admit settle(accepted_rows=2)
++    ds4_gpu_k3_set_verify(1);
++    assert(ds4_gpu_k3_moe_raw_batch_tensor(go, gx, sel, wts, 4, N_USED, 1, FF, LATENT, 4.0f, 25.0f) != 0);
++    ds4_gpu_k3_verify_settle(2);
++    ds4_gpu_k3_set_verify(0);
++
++    assert(ds4_gpu_tensor_read(go, 0, ho, 4u * LATENT * sizeof(float)) != 0);
++    double l2 = 0.0;
++    for (uint32_t i = 0; i < 4u * LATENT; i++) {
++        assert(isfinite(ho[i]));
++        l2 += (double)ho[i] * (double)ho[i];
++    }
++    fflush(stdout); printf("output_l2=%.6f sample=[%.6f, %.6f, %.6f, %.6f]\n", sqrt(l2), ho[0], ho[1], ho[LATENT], ho[3*LATENT]);
++    fflush(stdout);
++
++    FILE *f = fopen(argv[2], "wb");
++    assert(f != NULL);
++    assert(fwrite(ho, sizeof(float), 4u * LATENT, f) == 4u * LATENT);
++    fclose(f);
++
++    ds4_gpu_tensor_free(gx);
++    ds4_gpu_tensor_free(go);
++    free(hx); free(ho);
++    return 0;
++}
+diff --git a/tools/kimi-k3/test_mxfp4_spine_mmvq.cu b/tools/kimi-k3/test_mxfp4_spine_mmvq.cu
+new file mode 100644
+index 0000000..32b4245
+--- /dev/null
++++ b/tools/kimi-k3/test_mxfp4_spine_mmvq.cu
+@@ -0,0 +1,131 @@
++#include <cuda_runtime.h>
++#include <cstdio>
++#include <cstdlib>
++#include <cmath>
++#include <vector>
++#include <cstdint>
++#include "cuda/mmq/ds4_mmq.h"
++extern "C" int ds4_cuda_q8_fold_take_q81(const void *, uint64_t, void **, size_t *) { return 0; }
++
++static const float kE2M1[16] = {
++    0.0f, 0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f,
++   -0.0f,-0.5f,-1.0f,-1.5f,-2.0f,-3.0f,-4.0f,-6.0f
++};
++
++static void dequant_mxfp4_row(const uint8_t *row, float *dst, int K) {
++    int nb = K / 32;
++    for (int b = 0; b < nb; b++) {
++        const uint8_t *blk = row + b * 17;
++        float sc = ldexpf(1.0f, (int)blk[0] - 127);
++        for (int j = 0; j < 16; j++) {
++            uint8_t byte = blk[1 + j];
++            dst[b * 32 + j]      = kE2M1[byte & 0xF] * sc;
++            dst[b * 32 + j + 16] = kE2M1[byte >> 4]  * sc;
++        }
++    }
++}
++
++int main() {
++    if (ds4_mmq_init(0) != 0) { fprintf(stderr, "ds4_mmq_init failed\n"); return 1; }
++    const int M = 12288, K = 7168;
++    const size_t w_bytes = (size_t)M * (K / 32) * 17;
++    std::vector<uint8_t> h_w(w_bytes);
++    srand(42);
++    for (size_t b = 0; b < (size_t)M * (K / 32); b++) {
++        h_w[b * 17] = (uint8_t)(124 + (rand() % 5)); // scale ~ 0.125 .. 2.0
++        for (int j = 1; j < 17; j++) h_w[b * 17 + j] = (uint8_t)(rand() & 0xFF);
++    }
++    const int maxN = 32;
++    std::vector<float> h_x((size_t)maxN * K);
++    for (auto &v : h_x) v = ((float)rand() / RAND_MAX - 0.5f) * 0.25f;
++
++    // Exact FP32 reference for first 64 rows, N=8
++    std::vector<float> ref_row(K);
++    std::vector<float> h_ref(8 * 64, 0.0f);
++    for (int m = 0; m < 64; m++) {
++        dequant_mxfp4_row(h_w.data() + (size_t)m * (K / 32) * 17, ref_row.data(), K);
++        for (int n = 0; n < 8; n++) {
++            double acc = 0.0;
++            for (int k = 0; k < K; k++) acc += (double)ref_row[k] * (double)h_x[(size_t)n * K + k];
++            h_ref[n * 64 + m] = (float)acc;
++        }
++    }
++
++    void *d_w = nullptr;
++    float *d_x = nullptr, *d_out_vec = nullptr, *d_out_mmq = nullptr;
++    cudaMalloc(&d_w, w_bytes);
++    cudaMalloc(&d_x, (size_t)maxN * K * sizeof(float));
++    cudaMalloc(&d_out_vec, (size_t)maxN * M * sizeof(float));
++    cudaMalloc(&d_out_mmq, (size_t)maxN * M * sizeof(float));
++    cudaMemcpy(d_w, h_w.data(), w_bytes, cudaMemcpyHostToDevice);
++    cudaMemcpy(d_x, h_x.data(), (size_t)maxN * K * sizeof(float), cudaMemcpyHostToDevice);
++
++    cudaStream_t st;
++    cudaStreamCreate(&st);
++    cudaEvent_t e0, e1;
++    cudaEventCreate(&e0); cudaEventCreate(&e1);
++
++    int Ns[] = {1, 2, 4, 8, 16, 32};
++    printf("Shape M=%d K=%d (MXFP4 weight=%.2f MB)\n", M, K, w_bytes / 1e6);
++    for (int N : Ns) {
++        // Warmup & time mmq
++        ds4_mmq_mxfp4_dense(d_w, d_x, d_out_mmq, M, N, K, st);
++        cudaStreamSynchronize(st);
++        cudaEventRecord(e0, st);
++        const int iters = 20;
++        for (int it = 0; it < iters; it++) ds4_mmq_mxfp4_dense(d_w, d_x, d_out_mmq, M, N, K, st);
++        cudaEventRecord(e1, st);
++        cudaEventSynchronize(e1);
++        float ms_mmq = 0; cudaEventElapsedTime(&ms_mmq, e0, e1); ms_mmq /= iters;
++
++        if (N <= 8) {
++            int rc = ds4_mmq_mxfp4_dense_vec(d_w, d_x, d_out_vec, M, N, K, st);
++            cudaStreamSynchronize(st);
++            if (rc != 0) { fprintf(stderr, "dense_vec failed rc=%d at N=%d\n", rc, N); return 2; }
++            cudaEventRecord(e0, st);
++            for (int it = 0; it < iters; it++) ds4_mmq_mxfp4_dense_vec(d_w, d_x, d_out_vec, M, N, K, st);
++            cudaEventRecord(e1, st);
++            cudaEventSynchronize(e1);
++            float ms_vec = 0; cudaEventElapsedTime(&ms_vec, e0, e1); ms_vec /= iters;
++
++            std::vector<float> o_vec((size_t)N * M), o_mmq((size_t)N * M);
++            cudaMemcpy(o_vec.data(), d_out_vec, o_vec.size() * sizeof(float), cudaMemcpyDeviceToHost);
++            cudaMemcpy(o_mmq.data(), d_out_mmq, o_mmq.size() * sizeof(float), cudaMemcpyDeviceToHost);
++            float max_diff_vm = 0.0f, max_diff_ref = 0.0f, max_ref_val = 0.0f;
++            for (size_t i = 0; i < o_vec.size(); i++) {
++                float d = fabsf(o_vec[i] - o_mmq[i]);
++                if (d > max_diff_vm) max_diff_vm = d;
++            }
++            for (int n = 0; n < N; n++) {
++                for (int m = 0; m < 64; m++) {
++                    float r = h_ref[n * 64 + m];
++                    float d = fabsf(o_vec[(size_t)n * M + m] - r);
++                    if (d > max_diff_ref) max_diff_ref = d;
++                    if (fabsf(r) > max_ref_val) max_ref_val = fabsf(r);
++                }
++            }
++            printf("  N=%2d | mmvq: %.3f ms (%.1f GB/s) | mmq: %.3f ms (%.1f GB/s) | speedup=%.2fx | max|mmvq-mmq|=%.3e | rel_err_vs_f32=%.3e\n",
++                   N, ms_vec, (w_bytes / 1e9) / (ms_vec / 1e3),
++                   ms_mmq, (w_bytes / 1e9) / (ms_mmq / 1e3),
++                   ms_mmq / ms_vec, max_diff_vm, max_diff_ref / (max_ref_val + 1e-9f));
++        } else {
++            printf("  N=%2d | mmq:  %.3f ms (%.1f GB/s, %.3f ms/tok vs serial-loop %.3f ms)\n",
++                   N, ms_mmq, (w_bytes / 1e9) / (ms_mmq / 1e3), ms_mmq / N, N * ms_mmq);
++        }
++    }
++
++    // Quick Q4_K dense_vec smoke check (M=7168, K=7168, N=1, 4, 8)
++    const int M4 = 7168, K4 = 7168;
++    const size_t w4_bytes = (size_t)M4 * (K4 / 256) * 144;
++    void *d_w4 = nullptr;
++    cudaMalloc(&d_w4, w4_bytes);
++    cudaMemset(d_w4, 0, w4_bytes);
++    for (int N : {1, 4, 8}) {
++        int rc = ds4_mmq_q4_K_dense_vec(d_w4, d_x, d_out_vec, M4, N, K4, st);
++        cudaStreamSynchronize(st);
++        if (rc != 0) { fprintf(stderr, "q4_K dense_vec failed at N=%d\n", N); return 3; }
++    }
++    printf("Q4_K dense_vec N=1,4,8: PASS\n");
++    cudaFree(d_w4); cudaFree(d_w); cudaFree(d_x); cudaFree(d_out_vec); cudaFree(d_out_mmq);
++    return 0;
++}

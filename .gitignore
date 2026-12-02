@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pt
+*.pth
+*.bin
+*.gguf
+*.fk3x
+*.fk3q
+*.fph
+*.safetensors
+.DS_Store
+LAUNCH_PACK.md
+.uv-cache/

@@ -1,0 +1,45 @@
+{
+  "ref": "mxfp4_unpruned_core",
+  "test": "fk3q_unpruned_core",
+  "n_common": 30,
+  "ref_agg_tok_s": 0.497,
+  "test_agg_tok_s": 0.992,
+  "families": {
+    "gpqa_diamond": {
+      "n": 10,
+      "ref_acc_pct": 30.0,
+      "test_acc_pct": 60.0,
+      "delta_pp": 30.0,
+      "both_ok": 3,
+      "ref_only": 0,
+      "test_only": 3,
+      "both_fail": 4,
+      "pass": true
+    },
+    "humaneval_hard": {
+      "n": 10,
+      "ref_acc_pct": 100.0,
+      "test_acc_pct": 100.0,
+      "delta_pp": 0.0,
+      "both_ok": 10,
+      "ref_only": 0,
+      "test_only": 0,
+      "both_fail": 0,
+      "pass": true
+    },
+    "math500_l5": {
+      "n": 10,
+      "ref_acc_pct": 50.0,
+      "test_acc_pct": 50.0,
+      "delta_pp": 0.0,
+      "both_ok": 5,
+      "ref_only": 0,
+      "test_only": 0,
+      "both_fail": 5,
+      "pass": true
+    }
+  },
+  "overall_ref_pct": 60.0,
+  "overall_test_pct": 70.0,
+  "overall_delta_pp": 10.0
+}

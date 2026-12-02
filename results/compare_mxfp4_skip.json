@@ -1,0 +1,52 @@
+{
+  "ref": "q4k_mxfp4_unpruned_top16",
+  "test": "q4k_mxfp4_skip_w0065_k8",
+  "noninferiority_pp": 2.0,
+  "families": {
+    "aime": {
+      "n": 3,
+      "ref_acc_pct": 100.0,
+      "test_acc_pct": 100.0,
+      "delta_pp": 0.0,
+      "both_ok": 3,
+      "ref_only": 0,
+      "test_only": 0,
+      "both_fail": 0,
+      "pass": true
+    },
+    "coding": {
+      "n": 3,
+      "ref_acc_pct": 66.67,
+      "test_acc_pct": 66.67,
+      "delta_pp": 0.0,
+      "both_ok": 2,
+      "ref_only": 0,
+      "test_only": 0,
+      "both_fail": 1,
+      "pass": true
+    },
+    "gpqa": {
+      "n": 3,
+      "ref_acc_pct": 100.0,
+      "test_acc_pct": 100.0,
+      "delta_pp": 0.0,
+      "both_ok": 3,
+      "ref_only": 0,
+      "test_only": 0,
+      "both_fail": 0,
+      "pass": true
+    },
+    "math": {
+      "n": 4,
+      "ref_acc_pct": 100.0,
+      "test_acc_pct": 100.0,
+      "delta_pp": 0.0,
+      "both_ok": 4,
+      "ref_only": 0,
+      "test_only": 0,
+      "both_fail": 0,
+      "pass": true
+    }
+  },
+  "overall_pass": true
+}

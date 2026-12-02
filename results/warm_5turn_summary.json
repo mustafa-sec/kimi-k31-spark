@@ -1,0 +1,37 @@
+[
+  {
+    "turn": "warmup_1",
+    "prompt_tok": 39,
+    "comp_tok": 256,
+    "wall_s": 114.09,
+    "e2e_tok_s": 2.24
+  },
+  {
+    "turn": "warm_coding",
+    "prompt_tok": 97,
+    "comp_tok": 256,
+    "wall_s": 123.52,
+    "e2e_tok_s": 2.07
+  },
+  {
+    "turn": "warm_math",
+    "prompt_tok": 109,
+    "comp_tok": 256,
+    "wall_s": 126.75,
+    "e2e_tok_s": 2.02
+  },
+  {
+    "turn": "warm_chat",
+    "prompt_tok": 92,
+    "comp_tok": 256,
+    "wall_s": 147.66,
+    "e2e_tok_s": 1.73
+  },
+  {
+    "turn": "warm_coding2",
+    "prompt_tok": 46,
+    "comp_tok": 256,
+    "wall_s": 129.0,
+    "e2e_tok_s": 1.98
+  }
+]

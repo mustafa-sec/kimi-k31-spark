@@ -1,0 +1,230 @@
+{
+  "label": "fk3q_v2_unpruned_top16",
+  "model": "$KIMI_DIR/runs/k31/spines/kimi-k3.1-pro-q4k-mixed.gguf",
+  "env_overrides": [
+    "DS4_K3_EXPERT_FK3X=$KIMI_DIR/runs/k31/fk3q/kimi_fk3q.fk3x",
+    "DS4_K3_UNIFIED_CACHE=1",
+    "DS4_K3_CACHE_POLICY=decay",
+    "DS4_K3_CACHE_DECAY=0.95",
+    "DS4_K3_DSA=$KIMI_DIR/runs/k31/spines/kimi-k3.1-pro-q4k-mixed.k3ix.bin",
+    "DS4_K3_CACHE_CAP=2048",
+    "DS4_K3_DRAFT=native",
+    "DS4_K3_DRAFT_CKPT=$KIMI_DIR/models/kimi-k3.1-pro-dspark",
+    "DS4_K3_DRAFT_WIDTH=15",
+    "DS4_K3_DRAFT_CONF=0.75",
+    "DS4_K3_DRAFT_CONF_MIN0=0.45",
+    "DS4_K3_VERIFY_ADMIT_EXACT=1",
+    "DS4_K3_EXPERT_THREADS=8",
+    "DS4_K3_SPLIT_READ=4",
+    "DS4_K3_EXPERT_SLOTS=24",
+    "DS4_K3_EXPERT_SKIP=0"
+  ],
+  "total": 13,
+  "overall_acc_pct": 100.0,
+  "by_family": {
+    "aime": {
+      "n": 3,
+      "correct": 3,
+      "acc_pct": 100.0
+    },
+    "coding": {
+      "n": 3,
+      "correct": 3,
+      "acc_pct": 100.0
+    },
+    "gpqa": {
+      "n": 3,
+      "correct": 3,
+      "acc_pct": 100.0
+    },
+    "math": {
+      "n": 4,
+      "correct": 4,
+      "acc_pct": 100.0
+    }
+  },
+  "results": [
+    {
+      "id": "math_01",
+      "family": "math",
+      "correct": true,
+      "detail": "72",
+      "returncode": 0,
+      "wall_s": 104.131,
+      "stats": {
+        "gen_tokens": 40,
+        "gen_secs": 33.45,
+        "tok_per_s": 1.2
+      },
+      "output_tail": "Maya spends $48 on notebooks (12 \u00d7 $4) and $24 on pens (16 \u00d7 $1.50), for a total of $72.\n\nFINAL_ANSWER: 72\n"
+    },
+    {
+      "id": "math_02",
+      "family": "math",
+      "correct": true,
+      "detail": "144",
+      "returncode": 0,
+      "wall_s": 240.879,
+      "stats": {
+        "gen_tokens": 231,
+        "gen_secs": 169.37,
+        "tok_per_s": 1.36
+      },
+      "output_tail": "mes p_2^{a_2} \\times \\cdots \\times p_k^{a_k} \\), then the number of positive divisors \\( d(n) \\) is given by:\n\n\\[\nd(n) = (a_1 + 1)(a_2 + 1) \\cdots (a_k + 1)\n\\]\n\nFor the number \\( 2^5 \\times 3^3 \\times 5^2 \\times 7^1 \\), the exponents are 5, 3, 2, and 1. Therefore, the number of positive divisors is:\n\n\\[\nd(n) = (5 + 1)(3 + 1)(2 + 1)(1 + 1) = 6 \\times 4 \\times 3 \\times 2 = 144\n\\]\n\nFINAL_ANSWER: 144\n"
+    },
+    {
+      "id": "math_03",
+      "family": "math",
+      "correct": true,
+      "detail": "5050",
+      "returncode": 0,
+      "wall_s": 124.451,
+      "stats": {
+        "gen_tokens": 75,
+        "gen_secs": 58.89,
+        "tok_per_s": 1.27
+      },
+      "output_tail": "The sum of the first \\(n\\) positive integers is given by the formula \\(\\frac{n(n+1)}{2}\\).\n\nFor \\(n = 100\\):\n\\[\n1 + 2 + 3 + \\cdots + 100 = \\frac{100 \\times 101}{2} = 5050.\n\\]\n\nFINAL_ANSWER: 5050\n"
+    },
+    {
+      "id": "math_04",
+      "family": "math",
+      "correct": true,
+      "detail": "36",
+      "returncode": 0,
+      "wall_s": 126.931,
+      "stats": {
+        "gen_tokens": 71,
+        "gen_secs": 56.07,
+        "tok_per_s": 1.27
+      },
+      "output_tail": "The outbound trip takes 180/60 = 3 hours, and the return trip takes 180/90 = 2 hours. Total distance is 360 km over 5 hours, so the round-trip average speed is 360/5 = 72 km/h. Half of that is 36 km/h.\n\nFINAL_ANSWER: 36\n"
+    },
+    {
+      "id": "aime_01",
+      "family": "aime",
+      "correct": true,
+      "detail": "24",
+      "returncode": 0,
+      "wall_s": 243.254,
+      "stats": {
+        "gen_tokens": 227,
+        "gen_secs": 182.52,
+        "tok_per_s": 1.24
+      },
+      "output_tail": "loor \\frac{100}{25} \\right\\rfloor + \\left\\lfloor \\frac{100}{125} \\right\\rfloor + \\cdots = 20 + 4 + 0 = 24$$\n\nSo there are 20 multiples of 5 (contributing at least one factor each), and 4 multiples of 25 (contributing an extra factor each), giving 24 total factors of 5. The exponent of 2 is much larger (97), so all 24 factors of 5 pair with factors of 2 to make 24 trailing zeros.\n\nFINAL_ANSWER: 24\n"
+    },
+    {
+      "id": "aime_02",
+      "family": "aime",
+      "correct": true,
+      "detail": "19",
+      "returncode": 0,
+      "wall_s": 285.987,
+      "stats": {
+        "gen_tokens": 255,
+        "gen_secs": 211.01,
+        "tok_per_s": 1.21
+      },
+      "output_tail": "34,39,44,49,54,59,... Check n \u22611 mod3: n mod3 values 1,0,2,1,0,2,1,0,2,1,0,2. Candidates 4 (mod4 0 no),19 (mod4 3 yes) -> 19 satisfies? 19 mod2=1, mod3=1, mod4=3, mod5=4 yes. So smallest 19? Check smaller positive: n=4 mod5 candidates 4,9,14,19. 4 mod3=1 but mod4=0;9 mod3=0;14 mod3=2;19 works. So 19. Should end exactly FINAL_ANSWER: 19. Could provide concise explanation. Ensure no trick: n leaves\n"
+    },
+    {
+      "id": "aime_03",
+      "family": "aime",
+      "correct": true,
+      "detail": "210",
+      "returncode": 0,
+      "wall_s": 112.311,
+      "stats": {
+        "gen_tokens": 63,
+        "gen_secs": 46.15,
+        "tok_per_s": 1.36
+      },
+      "output_tail": "C(10, 4) = 10! / (4! \u00d7 6!) = (10 \u00d7 9 \u00d7 8 \u00d7 7) / (4 \u00d7 3 \u00d7 2 \u00d7 1) = 5040 / 24 = 210.\n\nFINAL_ANSWER: 210\n"
+    },
+    {
+      "id": "gpqa_01",
+      "family": "gpqa",
+      "correct": true,
+      "detail": "C",
+      "returncode": 0,
+      "wall_s": 188.03,
+      "stats": {
+        "gen_tokens": 117,
+        "gen_secs": 103.02,
+        "tok_per_s": 1.14
+      },
+      "output_tail": " guarantees preservation of dot products is orthogonality. A normalized Walsh-Hadamard transform \\(H_n\\) is real symmetric and orthogonal, meaning \\(H_n^T H_n = I\\) (and \\(H_n^2 = I\\)). Applying \\(H_n\\) to both weight rows and activations transforms any dot product as\n\\[\n(H_n w)^T (H_n x) = w^T H_n^T H_n x = w^T x,\n\\]\nso every dot product is preserved exactly in exact arithmetic.\n\nFINAL_ANSWER: C\n"
+    },
+    {
+      "id": "gpqa_02",
+      "family": "gpqa",
+      "correct": true,
+      "detail": "B",
+      "returncode": 0,
+      "wall_s": 96.828,
+      "stats": {
+        "gen_tokens": 6,
+        "gen_secs": 10.94,
+        "tok_per_s": 0.55
+      },
+      "output_tail": "FINAL_ANSWER: B\n"
+    },
+    {
+      "id": "gpqa_03",
+      "family": "gpqa",
+      "correct": true,
+      "detail": "A",
+      "returncode": 0,
+      "wall_s": 95.872,
+      "stats": {
+        "gen_tokens": 6,
+        "gen_secs": 10.54,
+        "tok_per_s": 0.57
+      },
+      "output_tail": "FINAL_ANSWER: A\n"
+    },
+    {
+      "id": "code_01",
+      "family": "coding",
+      "correct": true,
+      "detail": "PASS",
+      "returncode": 0,
+      "wall_s": 134.768,
+      "stats": {
+        "gen_tokens": 75,
+        "gen_secs": 63.59,
+        "tok_per_s": 1.18
+      },
+      "output_tail": "```python\nimport bisect\n\ndef longest_increasing_subseq_len(nums: list[int]) -> int:\n    tails = []\n    for num in nums:\n        idx = bisect.bisect_left(tails, num)\n        if idx == len(tails):\n            tails.append(num)\n        else:\n            tails[idx] = num\n    return len(tails)\n```\n"
+    },
+    {
+      "id": "code_02",
+      "family": "coding",
+      "correct": true,
+      "detail": "PASS",
+      "returncode": 0,
+      "wall_s": 163.147,
+      "stats": {
+        "gen_tokens": 111,
+        "gen_secs": 92.33,
+        "tok_per_s": 1.2
+      },
+      "output_tail": "t[int]]) -> list[list[int]]:\n    if not intervals:\n        return []\n\n    sorted_intervals = sorted(intervals, key=lambda interval: interval[0])\n    merged = [sorted_intervals[0][:]]\n\n    for start, end in sorted_intervals[1:]:\n        last = merged[-1]\n        if start <= last[1]:\n            last[1] = max(last[1], end)\n        else:\n            merged.append([start, end])\n\n    return merged\n```\n"
+    },
+    {
+      "id": "code_03",
+      "family": "coding",
+      "correct": true,
+      "detail": "PASS",
+      "returncode": 0,
+      "wall_s": 259.299,
+      "stats": {
+        "gen_tokens": 233,
+        "gen_secs": 187.41,
+        "tok_per_s": 1.24
+      },
+      "output_tail": "e(b, start=1):\n        current_row = [i] + [0] * len(a)\n\n        for j, char_a in enumerate(a, start=1):\n            insertion = current_row[j - 1] + 1\n            deletion = previous_row[j] + 1\n            substitution = previous_row[j - 1] + (char_a != char_b)\n            current_row[j] = min(insertion, deletion, substitution)\n\n        previous_row = current_row\n\n    return previous_row[-1]\n```\n"
+    }
+  ]
+}
