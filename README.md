@@ -19,7 +19,7 @@ git apply /path/to/kimi-k31-spark/engine/kimi-k31-spark-gb10.patch
 make ds4 CUDA_ARCH=sm_121a
 ```
 
-Spine prep, `FK3Q-v2` quantization, and `--k3-serve` launch flags are in [`engine/BUILD.md`](engine/BUILD.md) and [`engine/COMMITS.md`](engine/COMMITS.md).
+Spine preparation, `FK3Q-v2` quantization, and `--k3-serve` launch flags are in [`engine/BUILD.md`](engine/BUILD.md) and [`engine/COMMITS.md`](engine/COMMITS.md).
 
 ---
 
@@ -43,15 +43,15 @@ Spine prep, `FK3Q-v2` quantization, and `--k3-serve` launch flags are in [`engin
 
 ## Three Findings Across Kimi-K3.1-Pro's 92 MoE Layers
 
-1. **The `L49..L65` Quantization Phase Transition (`FK3Q-v3`).** Residual drift stays under 20% through `L49`. Then 7 of the top 10 single-layer jumps hit `L49..L65` (19.9% to 84.2%, peaking at 93.4% at `L79`), while Hessian diagonal correlation stays above 0.9926 everywhere. Iso-size bit reallocation (`FK3Q-v3`) adds `+3.35 to +3.53 dB` at zero extra bytes, 35x higher than sequential quantized-prefix self-calibration (`+0.09 dB`).
+1. **The `L49..L65` Quantization Phase Transition (`FK3Q-v3`).** Residual drift stays under 20% through `L49`. Then 7 of the top 10 single-layer jumps occur in `L49..L65` (19.9% to 84.2%, peaking at 93.4% at `L79`), while Hessian diagonal correlation stays above 0.9926 everywhere. Iso-size bit reallocation (`FK3Q-v3`) adds `+3.35 to +3.53 dB` at zero extra bytes, 35x higher than sequential quantized-prefix self-calibration (`+0.09 dB`).
 
 ![Law 1: L49..L65 Quantization Phase Transition](figures/fig1_kimi_phase_transition_92L.png)
 
-2. **Deep Expert Homogenization (`L60..L91`) and 12-Layer AttnRes Wave.** Deep `SiTU(beta=4)` sparsity climbs to 88.6-99.6%. All 896 routed experts collapse onto a shared nonlinear manifold modulated every 12 layers (`attn_res_block_size = 12`: `L60`, `L72`, `L84`). A single 5.5-7.3 MB FP16 surrogate (2,150-2,850x smaller than 15.7 GB/layer) hits `k=0` SQNR `>= 10 dB` on 20 layers and peaks at `L72` (`Cos = 0.9945`, `15.67 dB`).
+2. **Deep Expert Homogenization (`L60..L91`) and 12-Layer AttnRes Wave.** Deep `SiTU(beta=4)` sparsity climbs to 88.6-99.6%. All 896 routed experts collapse onto a shared nonlinear manifold modulated every 12 layers (`attn_res_block_size = 12`: `L60`, `L72`, `L84`). A single 5.5-7.3 MB FP16 surrogate (2,150-2,850x smaller than 15.7 GB/layer) reaches `k=0` SQNR `>= 10 dB` on 20 layers and peaks at `L72` (`Cos = 0.9945`, `15.67 dB`).
 
 ![Law 2: Deep Functional Expert Homogenization and 12-Layer AttnRes Wave](figures/fig2_kimi_homogenization_wave_92L.png)
 
-3. **The 1% Residual Paradox (Failure Boundary).** Replacing 13-21 deep layers with `k=0` surrogates reaches `10.53 tok/s` (`0.50 GB/tok`) on 1x DGX Spark, proving GPU compute sits past 10 tok/s. However, accuracy breaks (`6/11` at `KL=0.85`, `0/6` at `KL=1.29`), causing Python syntax and AIME algebra errors. Even at `0.9945` cosine, exact symbolic steering lives in the last 1-5% orthogonal residual. Conservative substitution on the 5 layers `>= 14 dB` adds `+0.026 KL`, and filling omitted cold misses cuts KL by 11-32% vs. naive skipping.
+3. **Effect of Removing the 1% Residual.** Replacing 13-21 deep layers with `k=0` surrogates reaches `10.53 tok/s` (`0.50 GB/tok`) on 1x DGX Spark, exceeding 10 tok/s in this configuration. Accuracy declines (`6/11` at `KL=0.85`, `0/6` at `KL=1.29`), causing Python syntax and AIME algebra errors. Even at `0.9945` cosine, the last 1-5% orthogonal residual affects exact symbolic outputs. Conservative substitution on the 5 layers `>= 14 dB` adds `+0.026 KL`, and filling omitted cold misses cuts KL by 11-32% vs. naive skipping.
 
 ---
 
